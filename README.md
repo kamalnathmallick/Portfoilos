@@ -1,15 +1,25 @@
-# Portfolios
+# ORBITAL IMPACT
 
-Welcome to my portfolio collection. I’m building several portfolio websites with different themes, visual styles, and interactive experiences. This repository brings those explorations together so you can browse the versions that are available and follow along as new ones are added.
+A cinematic space-action portfolio for **Kamal Nath Mallick**, Full-Stack, AI & Cybersecurity Engineer in Bangalore, India. Scroll through five chapters as a dormant AI core survives an asteroid impact, rebuilds, and brings its defense grid online.
 
-## Explore the portfolios
+## Run locally
 
-| Portfolio | Theme | Branch |
-| --- | --- | --- |
-| **Protocol: GhostNet** | A cinematic, scroll-driven 3D portfolio with a cybersecurity mission theme. | [Explore the branch](https://github.com/kamalnathmallick/Portfoilos/tree/protocol-ghostnet) |
+```bash
+npm install
+npm run dev
+```
 
-Each portfolio has its own branch. Open a branch to explore its source files. I’ll add new portfolio themes to this list as they’re ready.
+Create a production build with `npm run build` and preview it with `npm run preview`.
 
-## Follow along
+## Build notes
 
-If you enjoy the work or want to follow future portfolio themes, please **star this repository** on GitHub.
+- React, TypeScript, Vite, Three.js, React Three Fiber, Drei, Lenis, and Lucide React.
+- Asteroids, impact debris, and sparks use instanced meshes. Scroll progress is normalized into a ref and damped in the render loop.
+- Bloom and vignette run through Three.js post-processing passes on desktop; bloom is disabled on mobile. Reduced-motion preferences select a static chapter camera and disable idle motion.
+- The project consoles open keyboard-accessible detail dialogs. The r�sum� PDF is served from `public/KamalNathMallick_Resume.pdf`.
+
+## Contact
+
+- [GitHub](https://github.com/kamalnathmallick)
+- [LinkedIn](https://www.linkedin.com/in/kamalnathmallick/)
+- Bangalore, India
