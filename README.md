@@ -1,19 +1,15 @@
-# PROTOCOL: GHOSTNET
+# Portfolios
 
-Kamal Nath Mallick’s five-act WebGL portfolio. Scroll through the film or select an act on the timeline. The Vault monoliths and their matching keyboard-accessible buttons open mission briefs.
+Welcome to my portfolio collection. I’m building several portfolio websites with different themes, visual styles, and interactive experiences. This repository brings those explorations together so you can browse the versions that are available and follow along as new ones are added.
 
-## Run locally
+## Explore the portfolios
 
-```powershell
-npm ci
-npm run dev
-```
+| Portfolio | Theme | Branch |
+| --- | --- | --- |
+| **Protocol: GhostNet** | A cinematic, scroll-driven 3D portfolio with a cybersecurity mission theme. | [Explore the branch](https://github.com/kamalnathmallick/Portfoilos/tree/protocol-ghostnet) |
 
-Run `npm run build` to create the static production site in `dist/`.
+Each portfolio has its own branch. Open a branch to explore its source files. I’ll add new portfolio themes to this list as they’re ready.
 
-## Customize
+## Follow along
 
-- **Vehicle**. Drop a licensed GLB at `public/models/car.glb`. Use a model with positive Y up and its nose toward negative Z. Reload the page. The loader centers it, normalizes its length, and aligns it to the road. Use `VITE_CAR_MODEL_URL` for a separate URL.
-- **Profiles**. Update the GitHub and LinkedIn links in src/portfolio.ts.
-- **Environment**. The default night lighting uses local procedural light sources. Set `VITE_NIGHT_HDR=true` to use Drei’s network-loaded night HDRI preset.
-- **Lens**. Three.js EffectComposer sets bloom, speed-linked chromatic aberration, vignette, and grain in `src/cinema/Cinema.tsx`. Compact mode reduces DPR, reflection resolution, and particle counts.
+If you enjoy the work or want to follow future portfolio themes, please **star this repository** on GitHub.
