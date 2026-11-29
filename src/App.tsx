@@ -1,222 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
-import type { CSSProperties } from 'react'
-import Lenis from 'lenis'
-import { ArrowDown, ArrowDownRight, ArrowUpRight, Check, Copy, Download, Menu, X } from 'lucide-react'
-import { Canvas } from '@react-three/fiber'
-import { useProgress } from '@react-three/drei'
-import { CinematicPostprocess, OrbitalScene } from './scene/OrbitalScene'
-import { acts, arsenal, contact, getAct, projects, resume } from './portfolio'
-import './style.css'
-
-type PickedProject = typeof projects[number] | null
-
-function LoadingCurtain({ sceneReady }: { sceneReady: boolean }) {
-  const { active, progress } = useProgress()
-  const [hidden, setHidden] = useState(false)
-  useEffect(() => {
-    if (!active && progress >= 100 && sceneReady) {
-      const timeout = window.setTimeout(() => setHidden(true), 420)
-      return () => window.clearTimeout(timeout)
-    }
-    return undefined
-  }, [active, progress, sceneReady])
-  useEffect(() => {
-    const timeout = window.setTimeout(() => setHidden(true), 10000)
-    return () => window.clearTimeout(timeout)
-  }, [])
-  const percent = active ? Math.min(98, Math.round(progress)) : sceneReady ? 100 : 96
-  return (
-    <div className={`preloader ${hidden ? 'preloader--done' : ''}`} aria-hidden={hidden} role={hidden ? undefined : 'status'} aria-live="polite">
-      <div className="preloader__mark">OI<span>ï¿½</span></div>
-      <div className="preloader__label"><span>INITIALIZING ORBITAL SYSTEMS</span><span>{percent}%</span></div>
-      <div className="preloader__line"><i style={{ width: `${percent}%` }} /></div>
-    </div>
-  )
-}
-
-function ProjectConsole({ project, index, onOpen }: { project: typeof projects[number]; index: number; onOpen: (project: PickedProject) => void }) {
-  return (
-    <button className={`console console--${index + 1}`} onClick={() => onOpen(project)} aria-label={`Open ${project.name} project details`}>
-      <span className="console__top"><span>MODULE {project.id}</span><span className="console__signal"><i /> DATA LINK</span></span>
-      <span className="console__glyph" aria-hidden="true"><i /><i /><i /></span>
-      <span className="console__title">{project.short}</span>
-      <span className="console__bottom"><span>{project.year}</span><span>OPEN FILE <ArrowUpRight size={12} /></span></span>
-    </button>
-  )
-}
-
-function App() {
-  const progressRef = useRef(0)
-  const barRef = useRef<HTMLDivElement>(null)
-  const dialogRef = useRef<HTMLDialogElement>(null)
-  const activeActRef = useRef(0)
-  const [activeAct, setActiveAct] = useState(0)
-  const [picked, setPicked] = useState<PickedProject>(null)
-  const [copied, setCopied] = useState(false)
-  const [sceneReady, setSceneReady] = useState(false)
-  const [reducedMotion, setReducedMotion] = useState(() => window.matchMedia('(prefers-reduced-motion: reduce)').matches)
-  const [mobile, setMobile] = useState(() => window.matchMedia('(max-width: 767px)').matches)
-  const [menuOpen, setMenuOpen] = useState(false)
-
-  useEffect(() => {
-    const motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)')
-    const mobileQuery = window.matchMedia('(max-width: 767px)')
-    const updateMotion = () => setReducedMotion(motionQuery.matches)
-    const updateMobile = () => setMobile(mobileQuery.matches)
-    motionQuery.addEventListener('change', updateMotion)
-    mobileQuery.addEventListener('change', updateMobile)
-    return () => {
-      motionQuery.removeEventListener('change', updateMotion)
-      mobileQuery.removeEventListener('change', updateMobile)
-    }
-  }, [])
-
-  useEffect(() => {
-    const update = (progress: number) => {
-      const normalized = Math.min(1, Math.max(0, progress))
-      progressRef.current = normalized
-      if (barRef.current) barRef.current.style.transform = `scaleX(${normalized})`
-      const nextAct = getAct(normalized)
-      if (nextAct !== activeActRef.current) {
-        activeActRef.current = nextAct
-        setActiveAct(nextAct)
-      }
-    }
-
-    if (reducedMotion) {
-      const nativeScroll = () => {
-        const limit = document.documentElement.scrollHeight - window.innerHeight
-        update(limit > 0 ? window.scrollY / limit : 0)
-      }
-      nativeScroll()
-      window.addEventListener('scroll', nativeScroll, { passive: true })
-      window.addEventListener('resize', nativeScroll)
-      return () => {
-        window.removeEventListener('scroll', nativeScroll)
-        window.removeEventListener('resize', nativeScroll)
-      }
-    }
-
-    const lenis = new Lenis({ duration: 1.08, smoothWheel: true, syncTouch: false, wheelMultiplier: 0.92, touchMultiplier: 1.05, autoRaf: true })
-    lenis.on('scroll', ({ progress }) => update(progress))
-    return () => lenis.destroy()
-  }, [reducedMotion])
-
-  useEffect(() => {
-    if (picked) dialogRef.current?.showModal()
-    else if (dialogRef.current?.open) dialogRef.current.close()
-  }, [picked])
-
-  const goToAct = (index: number) => {
-    setMenuOpen(false)
-    document.getElementById(`act-${index + 1}`)?.scrollIntoView({ behavior: reducedMotion ? 'instant' : 'smooth', block: 'start' })
-  }
-
-  const copyEmail = async () => {
-    await navigator.clipboard.writeText(contact.email)
-    setCopied(true)
-    window.setTimeout(() => setCopied(false), 1600)
-  }
-
-  const closeDialog = () => {
-    setPicked(null)
-    document.querySelector<HTMLButtonElement>('.console:focus')?.focus()
-  }
-
-  return (
-    <>
-      <div className="scene-backdrop" aria-hidden="true">
-        <Canvas camera={{ position: [0, 1, 12], fov: 42, near: 0.1, far: 180 }} dpr={mobile ? 1 : [1, 1.5]} gl={{ antialias: true, powerPreference: 'high-performance', alpha: false }}>
-          <OrbitalScene progress={progressRef} compact={mobile} reducedMotion={reducedMotion} onReady={() => setSceneReady(true)} />
-          {!mobile && <CinematicPostprocess />}
-        </Canvas>
-      </div>
-      <LoadingCurtain sceneReady={sceneReady} />
-
-      <header className="topbar">
-        <a className="brand" href="#act-1" aria-label="Orbital Impact, top"><span className="brand__symbol">?</span><span>KNM <b>//</b> ORBITAL IMPACT</span></a>
-        <nav className={`topbar__nav ${menuOpen ? 'topbar__nav--open' : ''}`} aria-label="Portfolio sections">
-          {acts.map((act, index) => <button key={act.number} className={activeAct === index ? 'is-active' : ''} onClick={() => goToAct(index)}><span>{act.number}</span>{act.title}</button>)}
-        </nav>
-        <div className="topbar__actions">
-          <a className="resume-link" href={resume} download><span>RESUME</span><Download size={14} /></a>
-          <button className="menu-toggle" onClick={() => setMenuOpen((open) => !open)} aria-label={menuOpen ? 'Close navigation' : 'Open navigation'} aria-expanded={menuOpen}>{menuOpen ? <X /> : <Menu />}</button>
-        </div>
-      </header>
-
-      <div className="hud hud--left" aria-hidden="true"><span>ORBITAL / 03</span><i /><span>SECTOR 21ï¿½ 08' N</span></div>
-      <div className="hud hud--right" aria-hidden="true"><span>FLIGHT PATH</span><b>{String(activeAct + 1).padStart(2, '0')} <em>/ 05</em></b><span>SCROLL TO NAVIGATE</span></div>
-
-      <main className="acts">
-        <section className="act act--hero" id="act-1" aria-labelledby="hero-title">
-          <div className="section-kicker"><span>01 / DEEP ORBIT</span><span>ORBITAL AI CORE ï¿½ DORMANT</span></div>
-          <div className="hero-copy">
-            <p className="eyebrow"><i /> SYSTEMS ENGINEER ï¿½ BENGALURU, INDIA</p>
-            <h1 id="hero-title">ORBITAL<br /><span>IMPACT</span></h1>
-            <div className="hero-subline"><span>KAMAL NATH MALLICK</span><i /> <span>FULL-STACK ï¿½ AI ï¿½ CYBERSECURITY</span></div>
-          </div>
-          <div className="hero-foot"><span className="scroll-prompt"><ArrowDown size={15} /> SCROLL TO INITIATE</span><span className="hero-coordinate">12.9716ï¿½ N &nbsp; 77.5946ï¿½ E</span></div>
-          <span className="act-number">01</span>
-        </section>
-
-        <section className="act act--impact" id="act-2" aria-labelledby="impact-title">
-          <div className="section-kicker"><span>02 / IMPACT EVENT</span><span>COLLISION COURSE ï¿½ T-00:03</span></div>
-          <div className="impact-copy">
-            <p className="eyebrow"><i className="eyebrow--orange" /> CRITICAL EVENT DETECTED</p>
-            <h2 id="impact-title">PRESSURE<br /><span>IS A SIGNAL.</span></h2>
-            <p className="impact-line">Built to stay resilient under pressure-<br className="desktop-break" />turning chaos into intelligent systems.</p>
-          </div>
-          <div className="impact-readout"><span>IMPACT VELOCITY</span><b>42.8 <i>KM/S</i></b><span>SHIELD INTEGRITY <b className="readout--danger">COMPROMISED</b></span></div>
-          <span className="act-number">02</span>
-        </section>
-
-        <section className="act act--projects" id="act-3" aria-labelledby="projects-title">
-          <div className="section-kicker"><span>03 / CORE RECONSTRUCTION</span><span>SELECTED WORKS ï¿½ 03 MODULES</span></div>
-          <div className="project-heading"><p className="eyebrow"><i className="eyebrow--cyan" /> TRANSMISSION ARCHIVE</p><h2 id="projects-title">SELECTED <span>WORKS</span></h2><p>Three systems. One orbit.</p></div>
-          <div className="console-grid">{projects.map((project, index) => <ProjectConsole key={project.id} project={project} index={index} onOpen={setPicked} />)}</div>
-          <div className="project-hint"><span>CLICK A MODULE TO INSPECT</span><span>CORE RECONSTRUCTION <i>ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½</i> 72%</span></div>
-          <span className="act-number">03</span>
-        </section>
-
-        <section className="act act--telemetry" id="act-4" aria-labelledby="telemetry-title">
-          <div className="section-kicker"><span>04 / DEFENSE GRID ONLINE</span><span>THREAT SURFACE ï¿½ CONTAINED</span></div>
-          <div className="telemetry-heading"><p className="eyebrow"><i className="eyebrow--cyan" /> SYSTEMS NOMINAL</p><h2 id="telemetry-title">TACTICAL<br /><span>TELEMETRY</span></h2></div>
-          <div className="telemetry-grid">
-            <article className="telemetry-card telemetry-card--wide"><span className="card-label">SYSTEMS STACK <i>01-10</i></span><div className="stack-tags">{arsenal.map((item) => <span key={item}>{item}</span>)}</div></article>
-            <article className="telemetry-card"><span className="card-label">EXPERIENCE <i>01</i></span><h3>JB PORTALS</h3><p>FULL-STACK INTERN</p><div className="card-metric"><b>3+</b><span>END-TO-END APPS</span><i /><b>40%</b><span>LESS MANUAL EFFORT</span></div></article>
-            <article className="telemetry-card"><span className="card-label">RECOGNITION <i>03</i></span><ul><li><b>RUNNER-UP</b><span>AITHON 2026 ï¿½ DSCE</span></li><li><b>YUVAAN</b><span>NATIONAL AI HACKATHON ï¿½ IIT HYDERABAD</span></li><li><b>8 CERTS</b><span>GOOGLE ï¿½ IBM ï¿½ COPADO ï¿½ TATA</span></li></ul></article>
-          </div>
-          <span className="act-number">04</span>
-        </section>
-
-        <section className="act act--contact" id="act-5" aria-labelledby="contact-title">
-          <div className="section-kicker"><span>05 / NEW HORIZON</span><span>CHANNEL OPEN ï¿½ AWAITING TRANSMISSION</span></div>
-          <div className="contact-copy"><p className="eyebrow"><i /> END OF TRANSMISSION</p><h2 id="contact-title">INITIATE<br /><span>CONTACT</span></h2><button className="email-copy" onClick={copyEmail}>{copied ? <Check size={15} /> : <Copy size={15} />}{copied ? 'EMAIL COPIED' : contact.email}</button></div>
-          <div className="contact-actions"><a className="download-cta" href={resume} download><span>DOWNLOAD RESUME (PDF)</span><Download size={16} /></a><div className="contact-links"><a href={contact.github} target="_blank" rel="noreferrer">GH&nbsp; GITHUB <ArrowUpRight size={12} /></a><a href={contact.linkedin} target="_blank" rel="noreferrer">in&nbsp; LINKEDIN <ArrowUpRight size={12} /></a><a href={`tel:${contact.phone.replaceAll(' ', '')}`}>{contact.phone}</a><span>{contact.location}</span></div></div>
-          <div className="contact-orbit" aria-hidden="true"><span>?</span><i /></div>
-          <span className="act-number">05</span>
-        </section>
-      </main>
-
-      <div className="progress-track" aria-hidden="true"><div ref={barRef} className="progress-track__bar" /></div>
-      <div className="chapter-rail" aria-label="Current chapter">
-        <span>{String(activeAct + 1).padStart(2, '0')}</span><i /><span>{acts[activeAct]?.title.toUpperCase()}</span>
-      </div>
-      <div className="scroll-cue" aria-hidden="true"><span>SCROLL</span><ArrowDownRight size={14} /></div>
-
-      <dialog ref={dialogRef} className="project-dialog" onClick={(event) => { if (event.target === dialogRef.current) closeDialog() }} onClose={() => setPicked(null)}>
-        {picked && <div className="dialog-content" style={{ '--project-accent': picked.color } as CSSProperties}>
-          <div className="dialog-top"><span>MISSION FILE // {picked.id}</span><button onClick={closeDialog} aria-label="Close project details"><X size={19} /></button></div>
-          <div className="dialog-id">{picked.id}</div><p className="eyebrow"><i /> PROJECT MODULE ï¿½ {picked.year}</p>
-          <h2>{picked.name}</h2><p className="dialog-description">{picked.description}</p>
-          <div className="dialog-stack-label">TECHNOLOGY PAYLOAD</div><div className="dialog-stack">{picked.stack.map((item) => <span key={item}>{item}</span>)}</div>
-          <div className="dialog-links">{picked.links.map((link) => <a className="dialog-link" key={link.url} href={link.url} target="_blank" rel="noreferrer">{link.label} <ArrowUpRight size={14} /></a>)}<a className="dialog-link dialog-link--profile" href={contact.github} target="_blank" rel="noreferrer">GITHUB PROFILE <ArrowUpRight size={14} /></a></div>
-        </div>}
-      </dialog>
-
-      <footer className="footer-note"><span>KNM // ORBITAL IMPACT</span><span>DESIGNED FOR THE UNKNOWN <i>?</i></span></footer>
-    </>
-  )
-}
-
-export default App
+YªçŠx-®éÜj×¢ëiºÚ+Š§j[h‘éÜ¢éíën¹N‹Z–‹­¦ëeŠw¬Õ¥µÁ½ÉÐìÕÍ•™™•Ð°ÕÍ•I•˜°ÕÍ•MÑ…Ñ”ô™É½´€É•…Ðœ)¥µÁ½ÉÐÑåÁ”ìMMAÉ½Á•ÉÑ¥•Ìô™É½´€É•…Ðœ)¥µÁ½ÉÐ1•¹¥Ì™É½´€±•¹¥Ìœ)¥µÁ½ÉÐìÉÉ½Ý½Ý¸°ÉÉ½Ý½Ý¹I¥¡Ð°ÉÉ½ÝUÁI¥¡Ð°½Ý¹±½…°5•¹Ô°`ô™É½´€±Õ¥‘”µÉ•…Ðœ)¥µÁ½ÉÐì…¹Ù…Ìô™É½´€É•…ÐµÑ¡É•”½™¥‰•Èœ)¥µÁ½ÉÐìÕÍ•AÉ½É•ÍÌô™É½´€É•…ÐµÑ¡É•”½‘É•¤œ)¥µÁ½ÉÐìM¥±µ¥Q½¹•5…ÁÁ¥¹œô™É½´€Ñ¡É•”œ)¥µÁ½ÉÐì¥¹•µ…Ñ¥A½ÍÑÁÉ½•ÍÌ°=É‰¥Ñ…±M•¹”ô™É½´€œ¸½Í•¹”½=É‰¥Ñ…±M•¹”œ)¥µÁ½ÉÐì…ÑI…¹•Ì°…ÑÌ°…ÉÍ•¹…°°½¹Ñ…Ð°•ÑÐ°ÁÉ½©•ÑÌ°É•ÍÕµ”ô™É½´€œ¸½Á½ÉÑ™½±¥¼œ)¥µÁ½ÉÐ€œ¸½ÍÑå±”¹ÍÌœ()ÑåÁ”A¥­•‘AÉ½©•Ð€ôÑåÁ•½˜ÁÉ½©•ÑÍm¹Õµ‰•Étð¹Õ±°()™Õ¹Ñ¥½¸1½…‘¥¹ÕÉÑ…¥¸¡ìÍ•¹•I•…‘äôèìÍ•¹•I•…‘äè‰½½±•…¸ô¤ì(€½¹ÍÐì…Ñ¥Ù”°ÁÉ½É•ÍÌô€ôÕÍ•AÉ½É•ÍÌ ¤(€½¹ÍÐm¡¥‘‘•¸°Í•Ñ!¥‘‘•¹t€ôÕÍ•MÑ…Ñ”¡™…±Í”¤(€½¹ÍÐÍÑ…ÉÑ•‘Ð€ôÕÍ•I•˜¡…Ñ”¹¹½Ü ¤¤(€ÕÍ•™™•Ð  ¤€ôøì(€€€¥˜€ ……Ñ¥Ù”€˜˜ÁÉ½É•ÍÌ€øô€ÄÀÀ€˜˜Í•¹•I•…‘ä¤ì(€€€€€½¹ÍÐÉ•µ…¥¹¥¹œ€ô5…Ñ ¹µ…à À°€ÈÈÀÀ€´€¡…Ñ”¹¹½Ü ¤€´ÍÑ…ÉÑ•‘Ð¹ÕÉÉ•¹Ð¤¤(€€€€€½¹ÍÐÑ¥µ•½ÕÐ€ôÝ¥¹‘½Ü¹Í•ÑQ¥µ•½ÕÐ  ¤€ôøÍ•Ñ!¥‘‘•¸¡ÑÉÕ”¤°É•µ…¥¹¥¹œ¤(€€€€€É•ÑÕÉ¸€ ¤€ôøÝ¥¹‘½Ü¹±•…ÉQ¥µ•½ÕÐ¡Ñ¥µ•½ÕÐ¤(€€€ô(€€€É•ÑÕÉ¸Õ¹‘•™¥¹•(€ô°m…Ñ¥Ù”°ÁÉ½É•ÍÌ°Í•¹•I•…‘åt¤(€ÕÍ•™™•Ð  ¤€ôøì(€€€½¹ÍÐÑ¥µ•½ÕÐ€ôÝ¥¹‘½Ü¹Í•ÑQ¥µ•½ÕÐ  ¤€ôøÍ•Ñ!¥‘‘•¸¡ÑÉÕ”¤°€ÄÀÀÀÀ¤(€€€É•ÑÕÉ¸€ ¤€ôøÝ¥¹‘½Ü¹±•…ÉQ¥µ•½ÕÐ¡Ñ¥µ•½ÕÐ¤(€ô°mt¤(€½¹ÍÐÁ•É•¹Ð€ô…Ñ¥Ù”€ü5…Ñ ¹µ¥¸ äà°5…Ñ ¹É½Õ¹¡ÁÉ½É•ÍÌ¤¤€èÍ•¹•I•…‘ä€ü€ÄÀÀ€è€äØ(€½¹ÍÐÁ¡…Í”€ôÁ•É•¹Ð€ð€ÈÐ(€€€€ü€1%	IQ%9IQ QI5%9Q=Hœ(€€€€èÁ•É•¹Ð€ð€ÔÈ(€€€€€€ü€EU%I%91=\µIQ =I	%QLœ(€€€€€€èÁ•É•¹Ð€ð€àÈ(€€€€€€€€ü€5AA%9A19QIdQI9M%Pœ(€€€€€€€€èÁ•É•¹Ð€ð€ÄÀÀ(€€€€€€€€€€ü€Me9!I=9%i%91%!PMeMQ5Lœ(€€€€€€€€€€è€1%!P]%9=\=A8œ(€½¹ÍÐ•…ÉÑ¡ÉÑÝ½É¬€ôì(€€€€œ´µ•…ÉÑ µÑ•áÑÕÉ”œè€ÕÉ° ˆœ€¬¥µÁ½ÉÐ¹µ•Ñ„¹•¹Ø¹	M}UI0€¬€…ÍÍ•ÑÌ½•…ÉÑ µ…±‰•‘¼´É¬¹©Áœˆ¤œ°(€€€€œ´µ±½ÕµÑ•áÑÕÉ”œè€ÕÉ° ˆœ€¬¥µÁ½ÉÐ¹µ•Ñ„¹•¹Ø¹	M}UI0€¬€…ÍÍ•ÑÌ½•…ÉÑ µ±½Õ‘Ì´É¬¹©Áœˆ¤œ°(€ô…ÌMMAÉ½Á•ÉÑ¥•Ì(€É•ÑÕÉ¸€ (€€€€ñ‘¥Ø±…ÍÍ9…µ”õìÁÉ•±½…‘•È€œ€¬€¡¡¥‘‘•¸€ü€ÁÉ•±½…‘•È´µ‘½¹”œ€è€œœ¥ô…É¥„µ¡¥‘‘•¸õí¡¥‘‘•¹ôÉ½±”õí¡¥‘‘•¸€üÕ¹‘•™¥¹•€è€ÍÑ…ÑÕÌô…É¥„µ±¥Ù”ô‰Á½±¥Ñ”ˆø(€€€€€€ñ‘¥Ø±…ÍÍ9…µ”ô‰ÁÉ•±½…‘•É}}™É…µ”ˆø(€€€€€€€€ñ¡•…‘•È±…ÍÍ9…µ”ô‰ÁÉ•±½…‘•É}}¡•…‘•Èˆø(€€€€€€€€€€ñÍÁ…¸±…ÍÍ9…µ”ô‰ÁÉ•±½…‘•É}}µ…É¬ˆù=$ñÍÁ…¸ø¼¼ð½ÍÁ…¸øÈØð½ÍÁ…¸ø(€€€€€€€€€€ñÍÁ…¸±…ÍÍ9…µ”ô‰ÁÉ•±½…‘•É}}¡•…‘•ÈµÍÑ…ÑÕÌˆøñ¤€¼ø5%MM%=8	==PMEU9ð½ÍÁ…¸ø(€€€€€€€€€€ñÍÁ…¸±…ÍÍ9…µ”ô‰ÁÉ•±½…‘•É}}±½…Ñ¥½¸ˆù-94ƒ
+Ü	91UIT°%8ð½ÍÁ…¸ø(€€€€€€€€ð½¡•…‘•Èø(€€€€€€€€ñµ…¥¸±…ÍÍ9…µ”ô‰ÁÉ•±½…‘•É}}µ…¥¸ˆø(€€€€€€€€€€ñÍ•Ñ¥½¸±…ÍÍ9…µ”ô‰ÁÉ•±½…‘•É}}½Áäˆø(€€€€€€€€€€€€ñÀ±…ÍÍ9…µ”ô‰ÁÉ•±½…‘•É}}•å•‰É½Üˆøñ¤€¼ø@MA€¼IQ =I	%Pð½Àø(€€€€€€€€€€€€ñ ÈùQ!=I	%P%Lñ‰È€¼øñÍÁ…¸ù9YHQ!M5Q]%¸ð½ÍÁ…¸øð½ Èø(€€€€€€€€€€€€ñÀ±…ÍÍ9…µ”ô‰ÁÉ•±½…‘•É}}¥¹ÑÉ¼ˆù]½É±‘Ì…É”µ½Ù¥¹œ¥¹Ñ¼Á½Í¥Ñ¥½¸¸ñ‰È€¼ùe½ÕÈ™±¥¡Ð‰•¥¹Ì¥¸„µ½µ•¹Ð¸ð½Àø(€€€€€€€€€€€€ñ‘¥Ø±…ÍÍ9…µ”ô‰ÁÉ•±½…‘•É}}Ñ•±•µ•ÑÉäˆø(€€€€€€€€€€€€€€ñ‘¥ØøñÍÁ…¸ù1%!PMeMQ5Lð½ÍÁ…¸øñˆù10!991L9=5%90ð½ˆøð½‘¥Øø(€€€€€€€€€€€€€€ñ‘¥ØøñÍÁ…¸ù=I	%Q0]%9=\ð½ÍÁ…¸øñˆù=A9%9ð½ˆøð½‘¥Øø(€€€€€€€€€€€€ð½‘¥Øø(€€€€€€€€€€€€ñ‘¥Ø±…ÍÍ9…µ”ô‰ÁÉ•±½…‘•É}}ÁÉ½É•ÍÌˆø(€€€€€€€€€€€€€€ñ‘¥Ø±…ÍÍ9…µ”ô‰ÁÉ•±½…‘•É}}±…‰•°ˆøñÍÁ…¸ùíÁ¡…Í•ôð½ÍÁ…¸øñÍÁ…¸ùíMÑÉ¥¹œ¡Á•É•¹Ð¤¹Á…‘MÑ…ÉÐ È°€œÀœ¥ô”ð½ÍÁ…¸øð½‘¥Øø(€€€€€€€€€€€€€€ñ‘¥Ø±…ÍÍ9…µ”ô‰ÁÉ•±½…‘•É}}±¥¹”ˆøñ¤ÍÑå±”õíìÝ¥‘Ñ èÁ•É•¹Ð€¬€œ”œõô€¼øð½‘¥Øø(€€€€€€€€€€€€€€ñÍÁ…¸±…ÍÍ9…µ”ô‰ÁÉ•±½…‘•É}}…ÁÑ¥½¸ˆùA1MMQ9	dƒ
+Ü1%!P=9QI=0%L1%9%9Q!M9ð½ÍÁ…¸ø(€€€€€€€€€€€€ð½‘¥Øø(€€€€€€€€€€ð½Í•Ñ¥½¸ø(€€€€€€€€€€ñ‘¥Ø±…ÍÍ9…µ”ô‰ÁÉ•±½…‘•É}}Ù¥ÍÕ…°ˆÍÑå±”õí•…ÉÑ¡ÉÑÝ½É­ô…É¥„µ¡¥‘‘•¸ô‰ÑÉÕ”ˆø(€€€€€€€€€€€€ñ‘¥Ø±…ÍÍ9…µ”ô‰ÁÉ•±½…‘•É}}½É‰¥ÐÁÉ•±½…‘•É}}½É‰¥Ð´µ½¹”ˆøñ¤€¼øð½‘¥Øø(€€€€€€€€€€€€ñ‘¥Ø±…ÍÍ9…µ”ô‰ÁÉ•±½…‘•É}}½É‰¥ÐÁÉ•±½…‘•É}}½É‰¥Ð´µÑÝ¼ˆøñ¤€¼øð½‘¥Øø(€€€€€€€€€€€€ñ‘¥Ø±…ÍÍ9…µ”ô‰ÁÉ•±½…‘•É}}•…ÉÑ ˆøñ¤±…ÍÍ9…µ”ô‰ÁÉ•±½…‘•É}}•…ÉÑ µÍÕÉ™…”ˆ€¼øñ¤±…ÍÍ9…µ”ô‰ÁÉ•±½…‘•É}}•…ÉÑ µ±½Õ‘Ìˆ€¼øñ¤±…ÍÍ9…µ”ô‰ÁÉ•±½…‘•É}}•…ÉÑ µ…Ñµ½ÍÁ¡•É”ˆ€¼øð½‘¥Øø(€€€€€€€€€€€€ñÍÁ…¸±…ÍÍ9…µ”ô‰ÁÉ•±½…‘•É}}Ù¥ÍÕ…°µ±…‰•°ÁÉ•±½…‘•É}}Ù¥ÍÕ…°µ±…‰•°´µÑ½ÀˆùIQ €¼€ÀÄð½ÍÁ…¸ø(€€€€€€€€€€€€ñÍÁ…¸±…ÍÍ9…µ”ô‰ÁÉ•±½…‘•É}}Ù¥ÍÕ…°µ±…‰•°ÁÉ•±½…‘•É}}Ù¥ÍÕ…°µ±…‰•°´µ‰½ÑÑ½´ˆù1<QI,€¼¼MQ9	dð½ÍÁ…¸ø(€€€€€€€€€€€€ñÍÁ…¸±…ÍÍ9…µ”ô‰ÁÉ•±½…‘•É}}É½ÍÍ¡…¥ÈÁÉ•±½…‘•É}}É½ÍÍ¡…¥È´µ½¹”ˆ€¼ø(€€€€€€€€€€€€ñÍÁ…¸±…ÍÍ9…µ”ô‰ÁÉ•±½…‘•É}}É½ÍÍ¡…¥ÈÁÉ•±½…‘•É}}É½ÍÍ¡…¥È´µÑÝ¼ˆ€¼ø(€€€€€€€€€€ð½‘¥Øø(€€€€€€€€ð½µ…¥¸ø(€€€€€€€€ñ™½½Ñ•È±…ÍÍ9…µ”ô‰ÁÉ•±½…‘•É}}™½½Ñ•ÈˆøñÍÁ…¸ù=I	%Q0%5APð½ÍÁ…¸øñÍÁ…¸ùU10µMQ,ƒ
+Ü$ƒ
+Üe	IMUI%Qdð½ÍÁ…¸øñÍÁ…¸ùMP¸€ÈÀÈØ€ñ¤€¼øMeMQ4Idð½ÍÁ…¸øð½™½½Ñ•Èø(€€€€€€ð½‘¥Øø(€€€€ð½‘¥Øø(€€¤)ô)™Õ¹Ñ¥½¸AÉ½©•Ñ½¹Í½±”¡ìÁÉ½©•Ð°¥¹‘•à°½¹=Á•¸ôèìÁÉ½©•ÐèÑåÁ•½˜ÁÉ½©•ÑÍm¹Õµ‰•Étì¥¹‘•àè¹Õµ‰•Èì½¹=Á•¸è€¡ÁÉ½©•ÐèA¥­•‘AÉ½©•Ð¤€ôøÙ½¥ô¤ì(€½¹ÍÐÙ¥ÍÕ…±UÉ°€ô€‘í¥µÁ½ÉÐ¹µ•Ñ„¹•¹Ø¹	M}UI1õ…ÍÍ•ÑÌ¼‘íÁÉ½©•Ð¹Ù¥ÍÕ…±õ€(€É•ÑÕÉ¸€ (€€€€ñ‰ÕÑÑ½¸±…ÍÍ9…µ”õí½¹Í½±”½¹Í½±”´´‘í¥¹‘•à€¬€Åõô½¹±¥¬õì ¤€ôø½¹=Á•¸¡ÁÉ½©•Ð¥ô…É¥„µ±…‰•°õí=Á•¸€‘íÁÉ½©•Ð¹¹…µ•ôÁÉ½©•Ð‘•Ñ…¥±Íôø(€€€€€€ñÍÁ…¸±…ÍÍ9…µ”ô‰½¹Í½±•}}Ñ½ÀˆøñÍÁ…¸ù	díÁÉ½©•Ð¹¥‘ôð½ÍÁ…¸øñÍÁ…¸±…ÍÍ9…µ”ô‰½¹Í½±•}}Í¥¹…°ˆøñ¤€¼øQ1%9,ð½ÍÁ…¸øð½ÍÁ…¸ø(€€€€€€ñ¥µœ±…ÍÍ9…µ”ô‰½¹Í½±•}}Ù¥ÍÕ…°ˆÍÉŒõíÙ¥ÍÕ…±UÉ±ô…±Ðôˆˆ±½…‘¥¹œô‰±…éäˆ€¼ø(€€€€€€ñÍÁ…¸±…ÍÍ9…µ”ô‰½¹Í½±•}}Ñ¥Ñ±”ˆùíÁÉ½©•Ð¹Í¡½ÉÑôð½ÍÁ…¸ø(€€€€€€ñÍÁ…¸±…ÍÍ9…µ”ô‰½¹Í½±•}}‰½ÑÑ½´ˆøñÍÁ…¸ùíÁÉ½©•Ð¹å•…Éôð½ÍÁ…¸øñÍÁ…¸ù=A8	d€ñÉÉ½ÝUÁI¥¡ÐÍ¥é”õìÄÉô€¼øð½ÍÁ…¸øð½ÍÁ…¸ø(€€€€ð½‰ÕÑÑ½¸ø(€€¤)ô()™Õ¹Ñ¥½¸ÁÀ ¤ì(€½¹ÍÐÁÉ½É•ÍÍI•˜€ôÕÍ•I•˜ À¤(€½¹ÍÐ‰…ÉI•˜€ôÕÍ•I•˜ñ!Q51¥Ù±•µ•¹Ðø¡¹Õ±°¤(€½¹ÍÐ‘¥…±½I•˜€ôÕÍ•I•˜ñ!Q51¥…±½±•µ•¹Ðø¡¹Õ±°¤(€½¹ÍÐ…Ñ¥Ù•ÑI•˜€ôÕÍ•I•˜ À¤(€½¹ÍÐ¹…Ù	ÕÑÑ½¹I•™Ì€ôÕÍ•I•˜ñÉÉ…äñ!Q51	ÕÑÑ½¹±•µ•¹Ðð¹Õ±°øø¡mt¤(€½¹ÍÐ™±¥¡Ñ%¹‘•áI•˜€ôÕÍ•I•˜ñ!Q51±•µ•¹Ðð¹Õ±°ø¡¹Õ±°¤(€½¹ÍÐ¡…ÁÑ•É9Õµ‰•ÉI•˜€ôÕÍ•I•˜ñ!Q51MÁ…¹±•µ•¹Ðð¹Õ±°ø¡¹Õ±°¤(€½¹ÍÐ¡…ÁÑ•ÉQ¥Ñ±•I•˜€ôÕÍ•I•˜ñ!Q51MÁ…¹±•µ•¹Ðð¹Õ±°ø¡¹Õ±°¤(€½¹ÍÐÍ•Ñ¥½¹=™™Í•ÑÍI•˜€ôÕÍ•I•˜ñ¹Õµ‰•Émtø¡mt¤(€½¹ÍÐµ…áMÉ½±±I•˜€ôÕÍ•I•˜ À¤(€½¹ÍÐ±•¹¥ÍI•˜€ôÕÍ•I•˜ñ1•¹¥Ìð¹Õ±°ø¡¹Õ±°¤(€½¹ÍÐmÁ¥­•°Í•ÑA¥­•‘t€ôÕÍ•MÑ…Ñ”ñA¥­•‘AÉ½©•Ðø¡¹Õ±°¤(€½¹ÍÐmÍ•¹•I•…‘ä°Í•ÑM•¹•I•…‘åt€ôÕÍ•MÑ…Ñ”¡™…±Í”¤(€½¹ÍÐmÉ•‘Õ•‘5½Ñ¥½¸°Í•ÑI•‘Õ•‘5½Ñ¥½¹t€ôÕÍ•MÑ…Ñ”  ¤€ôøÝ¥¹‘½Ü¹µ…Ñ¡5•‘¥„ œ¡ÁÉ•™•ÉÌµÉ•‘Õ•µµ½Ñ¥½¸èÉ•‘Õ”¤œ¤¹µ…Ñ¡•Ì¤(€½¹ÍÐmµ½‰¥±”°Í•Ñ5½‰¥±•t€ôÕÍ•MÑ…Ñ”  ¤€ôøÝ¥¹‘½Ü¹µ…Ñ¡5•‘¥„ œ¡µ…àµÝ¥‘Ñ è€ÜØÝÁà¤œ¤¹µ…Ñ¡•Ì¤(€½¹ÍÐmµ•¹Õ=Á•¸°Í•Ñ5•¹Õ=Á•¹t€ôÕÍ•MÑ…Ñ”¡™…±Í”¤((€ÕÍ•™™•Ð  ¤€ôøì(€€€½¹ÍÐµ½Ñ¥½¹EÕ•Éä€ôÝ¥¹‘½Ü¹µ…Ñ¡5•‘¥„ œ¡ÁÉ•™•ÉÌµÉ•‘Õ•µµ½Ñ¥½¸èÉ•‘Õ”¤œ¤(€€€½¹ÍÐµ½‰¥±•EÕ•Éä€ôÝ¥¹‘½Ü¹µ…Ñ¡5•‘¥„ œ¡µ…àµÝ¥‘Ñ è€ÜØÝÁà¤œ¤(€€€½¹ÍÐÕÁ‘…Ñ•5½Ñ¥½¸€ô€ ¤€ôøÍ•ÑI•‘Õ•‘5½Ñ¥½¸¡µ½Ñ¥½¹EÕ•Éä¹µ…Ñ¡•Ì¤(€€€½¹ÍÐÕÁ‘…Ñ•5½‰¥±”€ô€ ¤€ôøÍ•Ñ5½‰¥±”¡µ½‰¥±•EÕ•Éä¹µ…Ñ¡•Ì¤(€€€µ½Ñ¥½¹EÕ•Éä¹…‘‘Ù•¹Ñ1¥ÍÑ•¹•È ¡…¹”œ°ÕÁ‘…Ñ•5½Ñ¥½¸¤(€€€µ½‰¥±•EÕ•Éä¹…‘‘Ù•¹Ñ1¥ÍÑ•¹•È ¡…¹”œ°ÕÁ‘…Ñ•5½‰¥±”¤(€€€É•ÑÕÉ¸€ ¤€ôøì(€€€€€µ½Ñ¥½¹EÕ•Éä¹É•µ½Ù•Ù•¹Ñ1¥ÍÑ•¹•È ¡…¹”œ°ÕÁ‘…Ñ•5½Ñ¥½¸¤(€€€€€µ½‰¥±•EÕ•Éä¹É•µ½Ù•Ù•¹Ñ1¥ÍÑ•¹•È ¡…¹”œ°ÕÁ‘…Ñ•5½‰¥±”¤(€€€ô(€ô°mt¤((€ÕÍ•™™•Ð  ¤€ôøì(€€€½¹ÍÐÍ•Ñ¡…ÁÑ•È€ô€¡¥¹‘•àè¹Õµ‰•È¤€ôøì(€€€€€¥˜€¡¥¹‘•à€ôôô…Ñ¥Ù•ÑI•˜¹ÕÉÉ•¹Ð¤É•ÑÕÉ¸(€€€€€…Ñ¥Ù•ÑI•˜¹ÕÉÉ•¹Ð€ô¥¹‘•à(€€€€€¹…Ù	ÕÑÑ½¹I•™Ì¹ÕÉÉ•¹Ð¹™½É…  ¡‰ÕÑÑ½¸°‰ÕÑÑ½¹%¹‘•à¤€ôø‰ÕÑÑ½¸ü¹±…ÍÍ1¥ÍÐ¹Ñ½±” ¥Ìµ…Ñ¥Ù”œ°‰ÕÑÑ½¹%¹‘•à€ôôô¥¹‘•à¤¤(€€€€€½¹ÍÐ™½Éµ…ÑÑ•€ôMÑÉ¥¹œ¡¥¹‘•à€¬€Ä¤¹Á…‘MÑ…ÉÐ È°€œÀœ¤(€€€€€¥˜€¡™±¥¡Ñ%¹‘•áI•˜¹ÕÉÉ•¹Ð¤™±¥¡Ñ%¹‘•áI•˜¹ÕÉÉ•¹Ð¹Ñ•áÑ½¹Ñ•¹Ð€ô™½Éµ…ÑÑ•(€€€€€¥˜€¡¡…ÁÑ•É9Õµ‰•ÉI•˜¹ÕÉÉ•¹Ð¤¡…ÁÑ•É9Õµ‰•ÉI•˜¹ÕÉÉ•¹Ð¹Ñ•áÑ½¹Ñ•¹Ð€ô™½Éµ…ÑÑ•(€€€€€¥˜€¡¡…ÁÑ•ÉQ¥Ñ±•I•˜¹ÕÉÉ•¹Ð¤¡…ÁÑ•ÉQ¥Ñ±•I•˜¹ÕÉÉ•¹Ð¹Ñ•áÑ½¹Ñ•¹Ð€ô…ÑÍm¥¹‘•átü¹Ñ¥Ñ±”¹Ñ½UÁÁ•É…Í” ¤€üü€œœ(€€€ô(€€€½¹ÍÐÕÁ‘…Ñ”€ô€¡ÁÉ½É•ÍÌè¹Õµ‰•È¤€ôøì(€€€€€½¹ÍÐ¹½Éµ…±¥é•€ô5…Ñ ¹µ¥¸ Ä°5…Ñ ¹µ…à À°ÁÉ½É•ÍÌ¤¤(€€€€€ÁÉ½É•ÍÍI•˜¹ÕÉÉ•¹Ð€ô¹½Éµ…±¥é•(€€€€€¥˜€¡‰…ÉI•˜¹ÕÉÉ•¹Ð¤‰…ÉI•˜¹ÕÉÉ•¹Ð¹ÍÑå±”¹ÑÉ‡]ºæÚ$z{-®éÜj×R—Òóà¢²Öö&–ÆRbbÄ6–æVÖF–5÷7G&ö6W72óçÐ¢Âô6çf3à¢ÂöF—cà¢ÄÆöF–æt7W'F–â66VæU&VG“×·66VæU&VG—Òóà ¢Æ†VFW"6Æ74æÖSÒ'F÷&"#à¢Æ6Æ74æÖSÒ&'&æB"‡&VcÒ"67BÓ"&–ÖÆ&VÃÒ$¶ÖÂæF‚ÖÆÆ–6²÷'FföÆ–ò#ãÇ7â6Æ74æÖSÒ&'&æEõ÷7–Ö&öÂ#ä´äÓÂ÷7ããÇ7ãä´äÒÆ#âòóÂö#â#cÂ÷7ããÂöà¢Ææb6Æ74æÖS×¶F÷&%õöæbG¶ÖVçT÷VâòwF÷&%õöæbÒÖ÷Vâr¢rwÖÒ&–ÖÆ&VÃÒ%÷'FföÆ–ò6V7F–öç2#à¢¶7G2æÖ‚†7BÂ–æFW‚’ÓâÆ'WGFöâ¶W“×¶7BæçVÖ&W'Ò&Vc×²†VÆVÖVçB’Óâ²æd'WGFöå&Vg2æ7W'&VçE¶–æFW…ÒÒVÆVÖVçB×Ò6Æ74æÖS×¶–æFW‚ÓÓÒòv—2Ö7F—fRr¢rwÒöä6Æ–6³×²‚’ÓâvõFô7B†–æFW‚—ÓãÇ7ãç¶7BæçVÖ&W'ÓÂ÷7ãç¶7BçF—FÆWÓÂö'WGFöãâ—Ð¢Âöæcà¢ÆF—b6Æ74æÖSÒ'F÷&%õö7F–öç2#à¢Æ6Æ74æÖSÒ'&W7VÖRÖÆ–æ²"‡&Vc×·&W7VÖWÒF÷væÆöCãÇ7ãå$U5TÔSÂ÷7ããÄF÷væÆöB6—¦S×³GÒóãÂöà¢Æ'WGFöâ6Æ74æÖSÒ&ÖVçR×FövvÆR"öä6Æ–6³×²‚’Óâ6WDÖVçT÷Vâ‚†÷Vâ’Óâ÷Vâ—Ò&–ÖÆ&VÃ×¶ÖVçT÷Vâòt6Æ÷6Ræf–vF–öâr¢t÷Vâæf–vF–öâwÒ&–ÖW‡æFVC×¶ÖVçT÷VçÓç¶ÖVçT÷VâòÅ‚óâ¢ÄÖVçRóçÓÂö'WGFöãà¢ÂöF—cà¢Âö†VFW#à ¢ÆF—b6Æ74æÖSÒ&‡VB‡VBÒÖÆVgB"&–Ö†–FFVãÒ'G'VR#ãÇ7ãä´äÒòò#cÂ÷7ããÆ’óãÇ7ãä$ätÄõ$RÂ”äD”Â÷7ããÂöF—cà¢ÆF—b6Æ74æÖSÒ&‡VB‡VBÒ×&–v‡B"&–Ö†–FFVãÒ'G'VR#ãÇ7ãädÄ”t…BDƒÂ÷7ããÆ#ãÇ7â&Vc×¶fÆ–v‡D–æFW…&VgÓãÂ÷7ãâÆVÓâòCÂöVÓãÂö#ãÇ7ãå45$ôÄÂDòäd”tDSÂ÷7ããÂöF—cà ¢ÆÖ–â6Æ74æÖSÒ&7G2#à¢Ç6V7F–öâ6Æ74æÖSÒ&7B7BÒÖ†W&ò"–CÒ&7BÓ"&–ÖÆ&VÆÆVF'“Ò&†W&ò×F—FÆR#à¢ÆF—b6Æ74æÖSÒ'6V7F–öâÖ¶–6¶W"#ãÇ7ããòõ%DdôÄ”óÂ÷7ããÇ7ãäeTÄÂÕ5D4²òò’òò5”$U%4T5U$•E“Â÷7ããÂöF—cà¢ÆF—b6Æ74æÖSÒ&†W&òÖ6÷’#à¢Ç6Æ74æÖSÒ&W–V'&÷r#ãÆ’óâõ%DdôÄ”òòeTÄÂÕ5D4²ò’ò5”$U%4T5U$•E“Â÷à¢Æƒ–CÒ&†W&ò×F—FÆR#ä´ÔÃÆ'"óääDƒÆ'"óãÇ7ãäÔÄÄ”4³Â÷7ããÂöƒà¢ÆF—b6Æ74æÖSÒ&†W&ò×7V&Æ–æR#ãÇ7ãäeTÄÂÕ5D4²+r’+r5”$U%4T5U$•E’Tät”äTU#Â÷7ããÆ’óãÇ7ãä$ätÄõ$RÂ”äD”Â÷7ããÂöF—cà¢Ç6Æ74æÖSÒ&†W&ò×FvÆ–æR#ä'V–ÇBFò7F’&W6–Æ–VçBVæFW"&W77W&RÂGW&æ–ær6†÷2–çFò–çFVÆÆ–vVçB7—7FV×2ãÂ÷à¢ÂöF—cà¢ÆF—b6Æ74æÖSÒ&†W&òÖfö÷B#ãÆ'WGFöâ6Æ74æÖSÒ'67&öÆÂ×&ö×B"öä6Æ–6³×²‚’ÓâvõFô7Bƒ—ÓãÄ'&÷tF÷vâ6—¦S×³WÒóâTåDU"õ$$•CÂö'WGFöããÇ7â6Æ74æÖSÒ&†W&òÖ6ö÷&F–æFR#ä$ätÄõ$RÂ”äD”Â÷7ããÂöF—cà¢Ç7â6Æ74æÖSÒ&7BÖçVÖ&W"#ãÂ÷7ãà¢Â÷6V7F–öãà ¢Ç6V7F–öâ6Æ74æÖSÒ&7B7BÒ×&ö¦V7G2"–CÒ&7BÓ""&–ÖÆ&VÆÆVF'“Ò'&ö¦V7G2×F—FÆR#à¢ÆF—b6Æ74æÖSÒ'6V7F–öâÖ¶–6¶W"#ãÇ7ãã"ò4TÄT5DTB$ô¤T5E3Â÷7ããÇ7ãä%T”ÅB5•5DTÕ2òò2$ô¤T5E3Â÷7ããÂöF—cà¢ÆF—b6Æ74æÖSÒ'&ö¦V7BÖ†VF–ær#ãÇ6Æ74æÖSÒ&W–V'&÷r#ãÆ’6Æ74æÖSÒ&W–V'&÷rÒÖ7–â"óâ4TÄT5DTB$ô¤T5E3Â÷ãÆƒ"–CÒ'&ö¦V7G2×F—FÆR#å4TÄT5DTBÇ7ãåtõ$µ3Â÷7ããÂöƒ#ãÇäÆ–VB’Â&W6–Æ–VçBÆFf÷&×2ÂæBW6VgVÂ6ögGv&RãÂ÷ãÂöF—cà¢ÆF—b6Æ74æÖSÒ&6öç6öÆRÖw&–B#ç·&ö¦V7G2æÖ‚‡&ö¦V7BÂ–æFW‚’ÓâÅ&ö¦V7D6öç6öÆR¶W“×·&ö¦V7Bæ–GÒ&ö¦V7C×·&ö¦V7GÒ–æFWƒ×¶–æFW‡Òöä÷Vã×·6WE–6¶VGÒóâ—ÓÂöF—cà¢ÆF—b6Æ74æÖSÒ'&ö¦V7BÖ†–çB#ãÇ7ãå4TÄT5B$ô¤T5BDòd”UrDUD”Å3Â÷7ããÇ7ãät•D…T"4õU$4RÄ”äµ2”å4”DSÂ÷7ããÂöF—cà¢Ç7â6Æ74æÖSÒ&7BÖçVÖ&W"#ã#Â÷7ãà¢Â÷6V7F–öãà ¢Ç6V7F–öâ6Æ74æÖSÒ&7B7BÒ×FVÆVÖWG'’"–CÒ&7BÓ2"&–ÖÆ&VÆÆVF'“Ò'FVÆVÖWG'’×F—FÆR#à¢ÆF—b6Æ74æÖSÒ'6V7F–öâÖ¶–6¶W"#ãÇ7ãã2ò5D4²bÔ”ÄU5DôäU3Â÷7ããÇ7ãåDôôÅ2òòU…U$”Tä4Ròò$T4ôtä•D”ôãÂ÷7ããÂöF—cà¢ÆF—b6Æ74æÖSÒ'FVÆVÖWG'’Ö†VF–ær#ãÇ6Æ74æÖSÒ&W–V'&÷r#ãÆ’6Æ74æÖSÒ&W–V'&÷rÒÖ7–â"óâTät”äTU$”ärDôôÄ´•CÂ÷ãÆƒ"–CÒ'FVÆVÖWG'’×F—FÆR#å5D4²f×³Æ'"óãÇ7ãäÔ”ÄU5DôäU3Â÷7ããÂöƒ#ãÂöF—cà¢ÆF—b6Æ74æÖSÒ'FVÆVÖWG'’Öw&–B#à¢Æ'F–6ÆR6Æ74æÖSÒ'FVÆVÖWG'’Ö6&BFVÆVÖWG'’Ö6&BÒ×v–FR#ãÇ7â6Æ74æÖSÒ&6&BÖÆ&VÂ#å5•5DTÕ25D4²Æ“ã(	CÂö“ãÂ÷7ããÆF—b6Æ74æÖSÒ'7F6²×Fw2#ç¶'6VæÂæÖ‚†—FVÒ’ÓâÇ7â¶W“×¶—FV×Óç¶—FV×ÓÂ÷7ãâ—ÓÂöF—cãÂö'F–6ÆSà¢Æ'F–6ÆR6Æ74æÖSÒ'FVÆVÖWG'’Ö6&B#ãÇ7â6Æ74æÖSÒ&6&BÖÆ&VÂ#äU…U$”Tä4RÆ“ãÂö“ãÂ÷7ããÆƒ3ä¤"õ%DÅ3Âöƒ3ãÇäeTÄÂÕ5D4²”åDU$ãÂ÷ãÆF—b6Æ74æÖSÒ&6&BÖÖWG&–2#ãÆ#ã2³Âö#ãÇ7ãäTäBÕDòÔTäB3Â÷7ããÆ’óãÆ#ãCSÂö#ãÇ7ãäÄU52ÔåTÂTddõ%CÂ÷7ããÂöF—cãÂö'F–6ÆSà¢Æ'F–6ÆR6Æ74æÖSÒ'FVÆVÖWG'’Ö6&B#ãÇ7â6Æ74æÖSÒ&6&BÖÆ&VÂ#å$T4ôtä•D”ôâÆ“ã3Âö“ãÂ÷7ããÇVÃãÆÆ“ãÆ#å%TääU"ÕUÂö#ãÇ7ãä•D„ôâ##b+rE44SÂ÷7ããÂöÆ“ãÆÆ“ãÆ#å•UdãÂö#ãÇ7ãääD”ôäÂ’„4´D„ôâ+r”•B…”DU$$CÂ÷7ããÂöÆ“ãÆÆ“ãÆ#ã‚4U%E3Âö#ãÇ7ãätôôtÄR+r”$Ò+r4õDò+rDDÂ÷7ããÂöÆ“ãÂ÷VÃãÂö'F–6ÆSà¢ÂöF—cà¢Ç7â6Æ74æÖSÒ&7BÖçVÖ&W"#ã3Â÷7ãà¢Â÷6V7F–öãà ¢Ç6V7F–öâ6Æ74æÖSÒ&7B7BÒÖ6öçF7B"–CÒ&7BÓB"&–ÖÆ&VÆÆVF'“Ò&6öçF7B×F—FÆR#à¢ÆF—b6Æ74æÖSÒ'6V7F–öâÖ¶–6¶W"#ãÇ7ããBò4ôåD5CÂ÷7ããÇ7ãäõTâDò4ôÄÄ$õ$D”ôãÂ÷7ããÂöF—cà¢ÆF—b6Æ74æÖSÒ&6öçF7BÖ6÷’#ãÇ6Æ74æÖSÒ&W–V'&÷r#ãÆ’óâTäBôbE$å4Ô•54”ôãÂ÷ãÆƒ"–CÒ&6öçF7B×F—FÆR#ä”ä•D”DSÆ'"óãÇ7ãä4ôåD5CÂ÷7ããÂöƒ#ãÆ6Æ74æÖSÒ&VÖ–ÂÖ6÷’"‡&Vc×¶6öçF7BæÆ–æ¶VF–çÒF&vWCÒ%ö&Ææ²"&VÃÒ&æ÷&VfW'&W"#ä4ôääT5Bd”Ä”ä´TD”âÄ'&÷uW&–v‡B6—¦S×³WÒóãÂöãÂöF—cà¢ÆF—b6Æ74æÖSÒ&6öçF7BÖ7F–öç2#ãÆ6Æ74æÖSÒ&F÷væÆöBÖ7F"‡&Vc×·&W7VÖWÒF÷væÆöCãÇ7ãäDõtäÄôB$U5TÔR…Db“Â÷7ããÄF÷væÆöB6—¦S×³gÒóãÂöãÆF—b6Æ74æÖSÒ&6öçF7BÖÆ–æ·2#ãÆ‡&Vc×¶6öçF7Bæv—F‡V'ÒF&vWCÒ%ö&Ææ²"&VÃÒ&æ÷&VfW'&W"#ät‚fæ'7²t•D…T"Ä'&÷uW&–v‡B6—¦S×³'ÒóãÂöãÆ‡&Vc×¶6öçF7BæÆ–æ¶VF–çÒF&vWCÒ%ö&Ææ²"&VÃÒ&æ÷&VfW'&W"#æ–âfæ'7²Ä”ä´TD”âÄ'&÷uW&–v‡B6—¦S×³'ÒóãÂöãÇ7ãç¶6öçF7BæÆö6F–öçÓÂ÷7ããÂöF—cãÂöF—cà¢ÆF—b6Æ74æÖSÒ&6öçF7BÖ÷&&—B"&–Ö†–FFVãÒ'G'VR#ãÇ7ãî)x“Â÷7ããÆ’óãÂöF—cà¢Ç7â6Æ74æÖSÒ&7BÖçVÖ&W"#ãCÂ÷7ãà¢Â÷6V7F–öãà¢ÂöÖ–ãà ¢ÆF—b6Æ74æÖSÒ'&öw&W72×G&6²"&–Ö†–FFVãÒ'G'VR#ãÆF—b&Vc×¶&%&VgÒ6Æ74æÖSÒ'&öw&W72×G&6µõö&""óãÂöF—cà¢ÆF—b6Æ74æÖSÒ&6†FW"×&–Â"&–ÖÆ&VÃÒ$7W'&VçB6†FW"#à¢Ç7â&Vc×¶6†FW$çVÖ&W%&VgÓãÂ÷7ããÆ’óãÇ7â&Vc×¶6†FW%F—FÆU&VgÓç¶7G5³ÒçF—FÆRçFõWW$66R‚—ÓÂ÷7ãà¢ÂöF—cà¢ÆF—b6Æ74æÖSÒ'67&öÆÂÖ7VR"&–Ö†–FFVãÒ'G'VR#ãÇ7ãå45$ôÄÃÂ÷7ããÄ'&÷tF÷vå&–v‡B6—¦S×³GÒóãÂöF—cà ¢ÆF–Æör&Vc×¶F–Æöu&VgÒ6Æ74æÖSÒ'&ö¦V7BÖF–Æör"öä6Æ–6³×²†WfVçB’Óâ²–b†WfVçBçF&vWBÓÓÒF–Æöu&Vbæ7W'&VçB’6Æ÷6TF–Æör‚’×Òöä6Æ÷6S×²‚’Óâ6WE–6¶VB†çVÆÂ—Óà¢·–6¶VBbbÆF—b6Æ74æÖSÒ&F–ÆörÖ6öçFVçB"7G–ÆS×·²rÒ×&ö¦V7BÖ66VçBs¢–6¶VBæ6öÆ÷"Ò2555&÷W'F–W7Óà¢ÆF—b6Æ74æÖSÒ&F–Æör×F÷#ãÇ7ãäÔ•54”ôâd”ÄRòò·–6¶VBæ–GÓÂ÷7ããÆ'WGFöâöä6Æ–6³×¶6Æ÷6TF–ÆöwÒ&–ÖÆ&VÃÒ$6Æ÷6R&ö¦V7BFWF–Ç2#ãÅ‚6—¦S×³—ÒóãÂö'WGFöããÂöF—cà¢ÆF—b6Æ74æÖSÒ&F–ÆörÖ–B#ç·–6¶VBæ–GÓÂöF—cãÇ6Æ74æÖSÒ&W–V'&÷r#ãÆ’óâ$ô¤T5BÔôETÄR+r·–6¶VBç–V'ÓÂ÷à¢Æƒ#ç·–6¶VBææÖWÓÂöƒ#ãÇ6Æ74æÖSÒ&F–ÆörÖFW67&—F–öâ#ç·–6¶VBæFW67&—F–öçÓÂ÷à¢ÆF—b6Æ74æÖSÒ&F–Æör×7F6²ÖÆ&VÂ#åDT4„äôÄôu’”ÄôCÂöF—cãÆF—b6Æ74æÖSÒ&F–Æör×7F6²#ç·–6¶VBç7F6²æÖ‚†—FVÒ’ÓâÇ7â¶W“×¶—FV×Óç¶—FV×ÓÂ÷7ãâ—ÓÂöF—cà¢ÆF—b6Æ74æÖSÒ&F–ÆörÖÆ–æ·2#ç·–6¶VBæÆ–æ·2æÖ‚†Æ–æ²’ÓâÆ6Æ74æÖSÒ&F–ÆörÖÆ–æ²"¶W“×¶Æ–æ²çW&ÇÒ‡&Vc×¶Æ–æ²çW&ÇÒF&vWCÒ%ö&Ææ²"&VÃÒ&æ÷&VfW'&W"#ç¶Æ–æ²æÆ&VÇÒÄ'&÷uW&–v‡B6—¦S×³GÒóãÂöâ—ÓÆ6Æ74æÖSÒ&F–ÆörÖÆ–æ²F–ÆörÖÆ–æ²Ò×&öf–ÆR"‡&Vc×¶6öçF7Bæv—F‡V'ÒF&vWCÒ%ö&Ææ²"&VÃÒ&æ÷&VfW'&W"#ät•D…T"$ôd”ÄRÄ'&÷uW&–v‡B6—¦S×³GÒóãÂöãÂöF—cà¢ÂöF—cçÐ¢ÂöF–Æösà ¢Æfö÷FW"6Æ74æÖSÒ&fö÷FW"Öæ÷FR#ãÇ7ãä´äÒòò#cÂ÷7ããÇ7ãä%T”ÅBt•D‚5U$”õ4•E’Æ“ì+sÂö“ãÂ÷7ããÂöfö÷FW#à¢Âóà¢§Ð ¦W‡÷'BFVfVÇB 

@@ -1,351 +1,498 @@
-import { useEffect, useLayoutEffect, useMemo, useRef } from 'react'
-import { useFrame, useThree } from '@react-three/fiber'
-import { Environment, Stars } from '@react-three/drei'
-import { AdditiveBlending, CatmullRomCurve3, Color, Group, IcosahedronGeometry, MathUtils, Object3D, PerspectiveCamera, TubeGeometry, Vector2, Vector3 } from 'three'
+import { Suspense, useEffect, useMemo, useRef } from 'react'
+import type { MutableRefObject } from 'react'
+import { Stars, useGLTF } from '@react-three/drei'
+import { useFrame, useLoader, useThree } from '@react-three/fiber'
+import {
+  AdditiveBlending,
+  BackSide,
+  Box3,
+  CanvasTexture,
+  DoubleSide,
+  EquirectangularReflectionMapping,
+  Group,
+  MathUtils,
+  Mesh,
+  NoColorSpace,
+  PerspectiveCamera,
+  SRGBColorSpace,
+  TextureLoader,
+  Vector2,
+  Vector3,
+} from 'three'
 import { EffectComposer as ThreeEffectComposer } from 'three/addons/postprocessing/EffectComposer.js'
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js'
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js'
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js'
 import { VignetteShader } from 'three/addons/shaders/VignetteShader.js'
-import type { MutableRefObject } from 'react'
-import type { InstancedMesh } from 'three'
+import { actRanges } from '../portfolio'
 
-type Props = { progress: MutableRefObject<number>; compact: boolean; reducedMotion: boolean; onReady: () => void }
-type Asteroid = { x: number; y: number; z: number; size: number; spinX: number; spinY: number; phase: number }
-type Fragment = { x: number; y: number; z: number; size: number; spin: number }
+type SceneProps = {
+  progress: MutableRefObject<number>
+  compact: boolean
+  reducedMotion: boolean
+  onReady: () => void
+}
+const SKY_URL = '/assets/milky-way-2k.jpg'
+const EARTH_ALBEDO_URL = '/assets/earth-albedo-2k.jpg'
+const EARTH_RELIEF_URL = '/assets/earth-relief-etopo-2k.webp'
+const EARTH_CLOUDS_URL = '/assets/earth-clouds-2k.jpg'
+const STATION_URL = '/assets/orbital-station-iss.glb'
+const EARTH_OBSERVER_URL = '/assets/earth-observer-eo1.glb'
+const LANDSAT_URL = '/assets/landsat-7-satellite.glb'
+const MARS_TEXTURE_URL = '/assets/mars-2k.jpg'
+const JUPITER_TEXTURE_URL = '/assets/jupiter-2k.jpg'
+const SATURN_TEXTURE_URL = '/assets/saturn-2k.jpg'
+const SATURN_RING_URL = '/assets/saturn-rings-alpha-2k.png'
+const VENUS_SURFACE_URL = '/assets/venus-surface-2k.jpg'
+const VENUS_CLOUDS_URL = '/assets/venus-atmosphere-2k.jpg'
+const URANUS_TEXTURE_URL = '/assets/uranus-2k.jpg'
+const NEPTUNE_TEXTURE_URL = '/assets/neptune-2k.jpg'
+const EARTH_ORBIT_CENTER = new Vector3(0, -14.4, -28)
+const EARTH_ORBIT_RADIUS_X = 15.3
+const EARTH_ORBIT_RADIUS_Y = 15.0
+const EARTH_ORBIT_INCLINATION = 28 * Math.PI / 180
+const EXTRA_SATELLITE_ORBITS = [
+  { radiusX: 15.4, radiusY: 15.1, inclination: 51.6 * Math.PI / 180, speed: 0.045, phase: 2.55, scale: 0.18 },
+  { radiusX: 15.7, radiusY: 15.4, inclination: 97.4 * Math.PI / 180, speed: 0.032, phase: 4.3, scale: 0.16 },
+  { radiusX: 16.0, radiusY: 15.7, inclination: 11 * Math.PI / 180, speed: 0.052, phase: 5.8, scale: 0.17 },
+  { radiusX: 15.5, radiusY: 15.3, inclination: 64.8 * Math.PI / 180, speed: 0.027, phase: 0.92, scale: 0.15 },
+  { radiusX: 16.3, radiusY: 16.0, inclination: 42 * Math.PI / 180, speed: 0.036, phase: 2.04, scale: 0.14 },
+  { radiusX: 15.8, radiusY: 15.5, inclination: 98 * Math.PI / 180, speed: 0.024, phase: 5.05, scale: 0.16 },
+] as const
+const PLANET_PAIR_DURATION = 120
+const PLANET_PAIR_TRANSITION_OUT = 8
+const PLANET_PAIR_TRANSITION_IN = 20
+const PLANET_PAIRS = [
+  ['mars', 'jupiter'],
+  ['saturn', 'venus'],
+  ['uranus', 'neptune'],
+] as const
 
-function seeded(seed: number) {
-  let value = seed >>> 0
-  return () => {
-    value = (value * 1664525 + 1013904223) >>> 0
-    return value / 4294967296
+type PlanetOrbit = {
+  centerX: number
+  centerY: number
+  centerZ: number
+  radiusX: number
+  radiusY: number
+  depth: number
+  phase: number
+  speed: number
+  spin: number
+  axialTilt: number
+  parallaxX: number
+  parallaxY: number
+}
+
+const BACKGROUND_PLANET_ORBITS: Record<'mars' | 'jupiter' | 'saturn' | 'venus' | 'uranus' | 'neptune', PlanetOrbit> = {
+  mars: { centerX: -1, centerY: 14, centerZ: -56, radiusX: 55, radiusY: 12, depth: 3, phase: 4.32, speed: 0.023, spin: 0.025, axialTilt: 0.11, parallaxX: -1.2, parallaxY: 0.3 },
+  jupiter: { centerX: 0, centerY: 4, centerZ: -61, radiusX: 60, radiusY: 10, depth: 2, phase: 1.15, speed: 0.018, spin: 0.032, axialTilt: 0.05, parallaxX: 1.1, parallaxY: 0.5 },
+  saturn: { centerX: 0, centerY: 15, centerZ: -70, radiusX: 66, radiusY: 10, depth: 3, phase: 4.72, speed: 0.021, spin: 0.029, axialTilt: 0.47, parallaxX: 1.4, parallaxY: -0.3 },
+  venus: { centerX: 0, centerY: 6, centerZ: -54, radiusX: 50, radiusY: 10, depth: 4, phase: 5.15, speed: 0.032, spin: -0.012, axialTilt: 3.05, parallaxX: -0.8, parallaxY: 0.8 },
+  uranus: { centerX: 0, centerY: 18, centerZ: -76, radiusX: 70, radiusY: 12, depth: 2, phase: 1.55, speed: 0.015, spin: -0.018, axialTilt: 1.71, parallaxX: 1.2, parallaxY: -0.4 },
+  neptune: { centerX: 0, centerY: 12, centerZ: -82, radiusX: 72, radiusY: 10, depth: 3, phase: 3.8, speed: 0.013, spin: 0.022, axialTilt: 0.49, parallaxX: -1.5, parallaxY: 0.5 },
+}
+
+useGLTF.setDecoderPath('/assets/draco/')
+
+function createEarthRoughnessMap(relief: HTMLImageElement) {
+  const width = Math.min(1024, relief.naturalWidth || relief.width)
+  const height = Math.min(512, relief.naturalHeight || relief.height)
+  const canvas = document.createElement('canvas')
+  canvas.width = width
+  canvas.height = height
+  const context = canvas.getContext('2d', { willReadFrequently: true })
+  if (!context) throw new Error('Unable to derive the Earth roughness map from local relief data.')
+  context.drawImage(relief, 0, 0, width, height)
+  const source = context.getImageData(0, 0, width, height)
+  const result = context.createImageData(width, height)
+  const input = source.data
+  const output = result.data
+  for (let y = 0; y < height; y++) {
+    const aboveY = Math.max(0, y - 1)
+    const belowY = Math.min(height - 1, y + 1)
+    for (let x = 0; x < width; x++) {
+      const leftX = Math.max(0, x - 1)
+      const rightX = Math.min(width - 1, x + 1)
+      const index = (y * width + x) * 4
+      const level = (input[index] + input[index + 1] + input[index + 2]) / 3
+      const leftIndex = (y * width + leftX) * 4
+      const rightIndex = (y * width + rightX) * 4
+      const aboveIndex = (aboveY * width + x) * 4
+      const belowIndex = (belowY * width + x) * 4
+      const left = (input[leftIndex] + input[leftIndex + 1] + input[leftIndex + 2]) / 3
+      const right = (input[rightIndex] + input[rightIndex + 1] + input[rightIndex + 2]) / 3
+      const above = (input[aboveIndex] + input[aboveIndex + 1] + input[aboveIndex + 2]) / 3
+      const below = (input[belowIndex] + input[belowIndex + 1] + input[belowIndex + 2]) / 3
+      const elevation = (level - 128) / 127
+      const slope = (Math.abs(level - left) + Math.abs(level - right) + Math.abs(level - above) + Math.abs(level - below)) * 0.25
+      const base = elevation > 0 ? 202 + elevation * 34 : 145 + elevation * 30
+      const roughness = Math.max(112, Math.min(246, Math.round(base + slope * 0.72)))
+      output[index] = roughness
+      output[index + 1] = roughness
+      output[index + 2] = roughness
+      output[index + 3] = 255
+    }
   }
+  context.putImageData(result, 0, 0)
+  const texture = new CanvasTexture(canvas)
+  texture.colorSpace = NoColorSpace
+  texture.anisotropy = 8
+  return texture
 }
 
-function makeAsteroids(): Asteroid[] {
-  const random = seeded(45221)
-  return Array.from({ length: 180 }, (_, index) => {
-    const angle = random() * Math.PI * 2
-    const height = (random() - 0.5) * 30
-    const radius = 13 + random() * 45
-    return {
-      x: Math.cos(angle) * radius,
-      y: height,
-      z: Math.sin(angle) * radius - 10,
-      size: 0.055 + random() * (index < 30 ? 0.27 : 0.15),
-      spinX: (random() - 0.5) * 0.38,
-      spinY: (random() - 0.5) * 0.52,
-      phase: random() * Math.PI * 2,
+function SpaceEnvironment() {
+  const texture = useLoader(TextureLoader, SKY_URL)
+  const { scene } = useThree()
+  useEffect(() => {
+    const previousBackground = scene.background
+    const previousEnvironment = scene.environment
+    texture.colorSpace = SRGBColorSpace
+    texture.mapping = EquirectangularReflectionMapping
+    scene.background = texture
+    scene.environment = texture
+    scene.environmentIntensity = 0.7
+    return () => {
+      scene.background = previousBackground
+      scene.environment = previousEnvironment
+      scene.environmentIntensity = 1
     }
-  })
-}
-
-function makeFragments(count: number): Fragment[] {
-  const random = seeded(87913 + count)
-  return Array.from({ length: count }, () => {
-    const angle = random() * Math.PI * 2
-    const y = (random() - 0.5) * 1.8
-    const x = Math.cos(angle)
-    const z = Math.sin(angle)
-    return { x, y, z, size: 0.08 + random() * 0.36, spin: (random() - 0.5) * 3 }
-  })
-}
-
-function chapterFrame(progress: number) {
-  if (progress < 0.18) return 0.08
-  if (progress < 0.45) return 0.30
-  if (progress < 0.75) return 0.60
-  if (progress < 0.90) return 0.83
-  return 0.96
-}
-
-function CameraPath({ progress, motion, reducedMotion }: { progress: MutableRefObject<number>; motion: MutableRefObject<number>; reducedMotion: boolean }) {
-  const cameraPath = useMemo(() => {
-    const curve = new CatmullRomCurve3([
-      new Vector3(0, 1.1, 12), new Vector3(3.8, 1.9, 9.2), new Vector3(1.8, 0.2, 6.2),
-      new Vector3(-1.9, 0.5, 4.8), new Vector3(-2.3, 2.1, 7.1), new Vector3(0.4, 4.1, 12.8),
-      new Vector3(0, 1.5, 19),
-    ])
-    const lookCurve = new CatmullRomCurve3([
-      new Vector3(0, 0, -1), new Vector3(1.8, 0, -1.4), new Vector3(0.8, 0, -0.4),
-      new Vector3(-0.5, 0.5, -0.4), new Vector3(0, 0, -0.6), new Vector3(0, 0.4, -1.1),
-      new Vector3(0, 0, -2),
-    ])
-    const samples = 180
-    return {
-      eye: Array.from({ length: samples + 1 }, (_, index) => curve.getPoint(index / samples)),
-      look: Array.from({ length: samples + 1 }, (_, index) => lookCurve.getPoint(index / samples)),
-    }
-  }, [])
-  const current = useRef(0)
-  const desiredEye = useMemo(() => new Vector3(), [])
-  const desiredLook = useMemo(() => new Vector3(), [])
-  const look = useMemo(() => new Vector3(0, 0, -1), [])
-
-  useFrame(({ camera, clock }, delta) => {
-    if (!(camera instanceof PerspectiveCamera)) return
-    const target = reducedMotion ? chapterFrame(progress.current) : progress.current
-    current.current = reducedMotion ? target : MathUtils.damp(current.current, target, 4, delta)
-    motion.current = current.current
-    const scaled = current.current * (cameraPath.eye.length - 1)
-    const index = Math.min(cameraPath.eye.length - 2, Math.floor(scaled))
-    const fraction = scaled - index
-    desiredEye.copy(cameraPath.eye[index]).lerp(cameraPath.eye[index + 1], fraction)
-    desiredLook.copy(cameraPath.look[index]).lerp(cameraPath.look[index + 1], fraction)
-    const impactShake = reducedMotion ? 0 : MathUtils.smoothstep(current.current, 0.278, 0.30) * (1 - MathUtils.smoothstep(current.current, 0.31, 0.35))
-    const shake = impactShake * 0.09
-    desiredEye.x += Math.sin(clock.elapsedTime * 43) * shake
-    desiredEye.y += Math.cos(clock.elapsedTime * 51) * shake * 0.62
-    camera.position.x = MathUtils.damp(camera.position.x, desiredEye.x, 4, delta)
-    camera.position.y = MathUtils.damp(camera.position.y, desiredEye.y, 4, delta)
-    camera.position.z = MathUtils.damp(camera.position.z, desiredEye.z, 4, delta)
-    look.x = MathUtils.damp(look.x, desiredLook.x, 4, delta)
-    look.y = MathUtils.damp(look.y, desiredLook.y, 4, delta)
-    look.z = MathUtils.damp(look.z, desiredLook.z, 4, delta)
-    camera.lookAt(look)
-  })
+  }, [scene, texture])
   return null
 }
 
-function AsteroidField({ compact, reducedMotion }: { compact: boolean; reducedMotion: boolean }) {
-  const mesh = useRef<InstancedMesh>(null)
-  const all = useMemo(makeAsteroids, [])
-  const count = compact ? 90 : all.length
-  const dummy = useMemo(() => new Object3D(), [])
-  useLayoutEffect(() => {
-    if (!mesh.current) return
-    for (let index = 0; index < count; index++) {
-      const item = all[index]
-      dummy.position.set(item.x, item.y, item.z)
-      dummy.scale.setScalar(item.size)
-      dummy.rotation.set(item.phase * 0.18, item.phase, 0)
-      dummy.updateMatrix()
-      mesh.current.setMatrixAt(index, dummy.matrix)
-      mesh.current.setColorAt(index, new Color(index % 5 === 0 ? '#718093' : '#4c596a'))
-    }
-    mesh.current.instanceMatrix.needsUpdate = true
-    if (mesh.current.instanceColor) mesh.current.instanceColor.needsUpdate = true
-    mesh.current.computeBoundingSphere()
-  }, [all, count, dummy])
-  useFrame(({ clock }) => {
-    if (!mesh.current || reducedMotion) return
-    const time = clock.elapsedTime
-    for (let index = 0; index < count; index++) {
-      const item = all[index]
-      dummy.position.set(item.x, item.y + Math.sin(time * 0.18 + item.phase) * 0.12, item.z)
-      dummy.scale.setScalar(item.size)
-      dummy.rotation.set(item.phase * 0.18 + time * item.spinX, item.phase + time * item.spinY, 0)
-      dummy.updateMatrix()
-      mesh.current.setMatrixAt(index, dummy.matrix)
-    }
-    mesh.current.instanceMatrix.needsUpdate = true
-  })
-  return <instancedMesh ref={mesh} args={[undefined, undefined, count]} frustumCulled={false}><dodecahedronGeometry args={[1, 1]} /><meshStandardMaterial color="#66717d" metalness={0.62} roughness={0.86} /></instancedMesh>
+function moveBackgroundPlanet(group: Group | null, orbit: PlanetOrbit, time: number, progress: number, visible: boolean, edgeOffset: number) {
+  if (!group) return
+  group.visible = visible
+  if (!visible) return
+  const angle = orbit.phase + time * orbit.speed
+  group.position.set(
+    orbit.centerX + Math.cos(angle) * orbit.radiusX + (progress - 0.5) * orbit.parallaxX + (Math.cos(angle) * orbit.radiusX < 0 ? -edgeOffset : edgeOffset),
+    orbit.centerY + Math.sin(angle) * orbit.radiusY + (progress - 0.5) * orbit.parallaxY,
+    orbit.centerZ + Math.sin(angle * 0.65) * orbit.depth,
+  )
+  group.rotation.y = time * orbit.spin
+  group.rotation.z = orbit.axialTilt
 }
 
-function FractureField({ progress, compact }: { progress: MutableRefObject<number>; compact: boolean }) {
-  const debrisMesh = useRef<InstancedMesh>(null)
-  const sparksMesh = useRef<InstancedMesh>(null)
-  const count = compact ? 48 : 96
-  const debris = useMemo(() => makeFragments(count), [count])
-  const sparks = useMemo(() => makeFragments(count), [count])
-  const dummy = useMemo(() => new Object3D(), [])
-  useFrame(() => {
-    const p = progress.current
-    const flight = MathUtils.smoothstep(p, 0.28, 0.47)
-    const visible = p > 0.26 && p < 0.83
-    if (debrisMesh.current) {
-      debrisMesh.current.visible = visible
-      for (let index = 0; index < count; index++) {
-        const item = debris[index]
-        const distance = 0.45 + flight * (1.4 + (index % 8) * 0.32)
-        dummy.position.set(2.6 + item.x * distance, -0.9 + item.y * distance + Math.sin(p * 18 + index) * 0.13, -1.8 + item.z * distance)
-        dummy.scale.setScalar(item.size * (0.8 + flight * 0.42))
-        dummy.rotation.set(item.y * p * 8, item.spin * p * 3, item.x * p * 7)
-        dummy.updateMatrix()
-        debrisMesh.current.setMatrixAt(index, dummy.matrix)
+function pairContains(pair: readonly string[], planet: string) {
+  return pair.includes(planet)
+}
+
+function Planet({ progress, time, reducedMotion }: { progress: MutableRefObject<number>; time: MutableRefObject<number>; reducedMotion: boolean }) {
+  const [albedo, relief, clouds, marsMap, jupiterMap, saturnMap, saturnRingMap, venusSurface, venusClouds, uranusMap, neptuneMap] = useLoader(TextureLoader, [
+    EARTH_ALBEDO_URL,
+    EARTH_RELIEF_URL,
+    EARTH_CLOUDS_URL,
+    MARS_TEXTURE_URL,
+    JUPITER_TEXTURE_URL,
+    SATURN_TEXTURE_URL,
+    SATURN_RING_URL,
+    VENUS_SURFACE_URL,
+    VENUS_CLOUDS_URL,
+    URANUS_TEXTURE_URL,
+    NEPTUNE_TEXTURE_URL,
+  ])
+  const group = useRef<Group>(null)
+  const earthSpin = useRef<Group>(null)
+  const cloudsLayer = useRef<Group>(null)
+  const highCloudsLayer = useRef<Group>(null)
+  const mars = useRef<Group>(null)
+  const jupiter = useRef<Group>(null)
+  const saturn = useRef<Group>(null)
+  const venus = useRef<Group>(null)
+  const uranus = useRef<Group>(null)
+  const neptune = useRef<Group>(null)
+  const tilt = useRef(23.4 * Math.PI / 180)
+  const roughnessMap = useMemo(() => createEarthRoughnessMap(relief.image as HTMLImageElement), [relief])
+  useEffect(() => {
+    albedo.colorSpace = SRGBColorSpace
+    relief.colorSpace = NoColorSpace
+    clouds.colorSpace = NoColorSpace
+    saturnRingMap.colorSpace = NoColorSpace
+    for (const texture of [albedo, marsMap, jupiterMap, saturnMap, venusSurface, venusClouds, uranusMap, neptuneMap]) {
+      texture.colorSpace = SRGBColorSpace
+      texture.anisotropy = 8
+    }
+    relief.anisotropy = 8
+    clouds.anisotropy = 8
+    saturnRingMap.anisotropy = 8
+  }, [albedo, clouds, jupiterMap, marsMap, neptuneMap, relief, saturnMap, saturnRingMap, uranusMap, venusClouds, venusSurface])
+  useEffect(() => () => roughnessMap.dispose(), [roughnessMap])
+  useFrame((_, delta) => {
+    const dt = Math.min(delta, 0.05)
+    const p = MathUtils.clamp(progress.current, 0, 1)
+    const targetTilt = 23.4 * Math.PI / 180 + (p - 0.5) * 0.055
+    tilt.current = reducedMotion ? targetTilt : MathUtils.damp(tilt.current, targetTilt, 3.8, dt)
+    if (group.current) group.current.rotation.z = tilt.current
+    const t = reducedMotion ? 0 : time.current
+    if (earthSpin.current) earthSpin.current.rotation.y = reducedMotion ? 0 : t * 0.08
+    if (cloudsLayer.current) cloudsLayer.current.rotation.y = reducedMotion ? 0 : t * 0.11
+    if (highCloudsLayer.current) highCloudsLayer.current.rotation.y = 0.34 + (reducedMotion ? 0 : t * 0.094)
+    const cycleNumber = Math.floor(t / PLANET_PAIR_DURATION)
+    const pairIndex = cycleNumber % PLANET_PAIRS.length
+    const cycleElapsed = t - cycleNumber * PLANET_PAIR_DURATION
+    const previousPairIndex = (pairIndex + PLANET_PAIRS.length - 1) % PLANET_PAIRS.length
+    const transitioningOut = cycleNumber > 0 && cycleElapsed < PLANET_PAIR_TRANSITION_OUT
+    const transitioningIn = cycleNumber > 0 && cycleElapsed >= PLANET_PAIR_TRANSITION_OUT && cycleElapsed < PLANET_PAIR_TRANSITION_IN
+    const visiblePair = PLANET_PAIRS[transitioningOut ? previousPairIndex : pairIndex]
+    const pairOffset = transitioningOut
+      ? MathUtils.smoothstep(cycleElapsed, 0, PLANET_PAIR_TRANSITION_OUT) * 76
+      : transitioningIn
+        ? (1 - MathUtils.smoothstep(cycleElapsed, PLANET_PAIR_TRANSITION_OUT, PLANET_PAIR_TRANSITION_IN)) * 76
+        : 0
+    moveBackgroundPlanet(mars.current, BACKGROUND_PLANET_ORBITS.mars, t, p, pairContains(visiblePair, 'mars'), pairOffset)
+    moveBackgroundPlanet(jupiter.current, BACKGROUND_PLANET_ORBITS.jupiter, t, p, pairContains(visiblePair, 'jupiter'), pairOffset)
+    moveBackgroundPlanet(saturn.current, BACKGROUND_PLANET_ORBITS.saturn, t, p, pairContains(visiblePair, 'saturn'), pairOffset)
+    moveBackgroundPlanet(venus.current, BACKGROUND_PLANET_ORBITS.venus, t, p, pairContains(visiblePair, 'venus'), pairOffset)
+    moveBackgroundPlanet(uranus.current, BACKGROUND_PLANET_ORBITS.uranus, t, p, pairContains(visiblePair, 'uranus'), pairOffset)
+    moveBackgroundPlanet(neptune.current, BACKGROUND_PLANET_ORBITS.neptune, t, p, pairContains(visiblePair, 'neptune'), pairOffset)
+  })
+  return (
+    <>
+      <group ref={group} position={[0, -14.4, -28]}>
+        <group ref={earthSpin}>
+          <mesh>
+            <sphereGeometry args={[13.5, 128, 128]} />
+            <meshPhysicalMaterial map={albedo} bumpMap={relief} bumpScale={0.085} displacementMap={relief} displacementScale={0.018} roughnessMap={roughnessMap} roughness={0.55} metalness={0.05} clearcoat={0.35} clearcoatRoughness={0.25} />
+          </mesh>
+        </group>
+        <group ref={cloudsLayer}>
+          <mesh scale={1.004}>
+            <sphereGeometry args={[13.5, 96, 96]} />
+            <meshStandardMaterial color="#ffffff" alphaMap={clouds} transparent opacity={0.46} depthWrite={false} roughness={1} />
+          </mesh>
+        </group>
+        <group ref={highCloudsLayer}>
+          <mesh scale={1.009}>
+            <sphereGeometry args={[13.5, 96, 96]} />
+            <meshStandardMaterial color="#f3f8ff" alphaMap={clouds} transparent opacity={0.12} depthWrite={false} roughness={1} />
+          </mesh>
+        </group>
+        <mesh scale={1.027}>
+          <sphereGeometry args={[13.5, 96, 96]} />
+          <AtmosphereMaterial />
+        </mesh>
+      </group>
+      <group ref={mars}>
+        <mesh>
+          <sphereGeometry args={[2.5, 96, 64]} />
+          <meshStandardMaterial map={marsMap} roughness={0.97} metalness={0} />
+        </mesh>
+        <mesh scale={1.025}>
+          <sphereGeometry args={[2.5, 72, 48]} />
+          <AtmosphereMaterial />
+        </mesh>
+      </group>
+      <group ref={jupiter}>
+        <mesh>
+          <sphereGeometry args={[4.2, 96, 64]} />
+          <meshStandardMaterial map={jupiterMap} roughness={0.92} metalness={0} />
+        </mesh>
+      </group>
+      <group ref={saturn}>
+        <mesh rotation={[Math.PI / 2 - 0.52, 0, 0]}>
+          <ringGeometry args={[3.45, 6.3, 128]} />
+          <meshStandardMaterial map={saturnRingMap} alphaMap={saturnRingMap} color="#d8c29b" transparent opacity={0.9} side={DoubleSide} depthWrite={false} roughness={0.96} />
+        </mesh>
+        <mesh>
+          <sphereGeometry args={[3.05, 96, 64]} />
+          <meshStandardMaterial map={saturnMap} roughness={0.94} metalness={0} />
+        </mesh>
+      </group>
+      <group ref={venus}>
+        <mesh>
+          <sphereGeometry args={[2.5, 96, 64]} />
+          <meshStandardMaterial map={venusClouds} bumpMap={venusSurface} bumpScale={0.006} roughness={0.9} metalness={0} />
+        </mesh>
+      </group>
+      <group ref={uranus}>
+        <mesh>
+          <sphereGeometry args={[2.8, 96, 64]} />
+          <meshStandardMaterial map={uranusMap} roughness={0.93} metalness={0} />
+        </mesh>
+      </group>
+      <group ref={neptune}>
+        <mesh>
+          <sphereGeometry args={[2.8, 96, 64]} />
+          <meshStandardMaterial map={neptuneMap} roughness={0.93} metalness={0} />
+        </mesh>
+      </group>
+    </>
+  )
+}
+
+function AtmosphereMaterial() {
+  const vertex = `varying vec3 vNormal; varying vec3 vView; void main(){ vec4 world=modelMatrix*vec4(position,1.0); vNormal=normalize(mat3(modelMatrix)*normal); vView=normalize(cameraPosition-world.xyz); gl_Position=projectionMatrix*viewMatrix*world; }`
+  const fragment = `varying vec3 vNormal; varying vec3 vView; void main(){ float rim=pow(1.0-max(dot(normalize(vNormal),normalize(vView)),0.0),3.2); vec3 blue=vec3(0.11,0.52,0.92); vec3 amber=vec3(1.0,0.38,0.12); vec3 color=mix(blue,amber,smoothstep(0.18,0.88,abs(vNormal.y))); gl_FragColor=vec4(color,rim*0.52); }`
+  return <shaderMaterial vertexShader={vertex} fragmentShader={fragment} transparent depthWrite={false} side={BackSide} blending={AdditiveBlending} toneMapped={false} />
+}
+
+function normalizeSpacecraft(source: Group) {
+  const model = source.clone(true)
+  model.updateMatrixWorld(true)
+  const bounds = new Box3().setFromObject(model)
+  const center = bounds.getCenter(new Vector3())
+  const dimensions = bounds.getSize(new Vector3())
+  const scale = 5.8 / Math.max(dimensions.x, dimensions.y, dimensions.z)
+  model.scale.setScalar(scale)
+  model.position.set(-center.x * scale, -center.y * scale, -center.z * scale)
+  model.updateMatrixWorld(true)
+  model.traverse((object) => {
+    if ((object as Mesh).isMesh) {
+      const mesh = object as Mesh
+      mesh.castShadow = false
+      mesh.receiveShadow = false
+    }
+  })
+  return model
+}
+
+function setOrbiterPose(group: Group, tangent: Vector3, angle: number, radiusX: number, radiusY: number, inclination: number, roll: number) {
+  const cosine = Math.cos(angle)
+  const sine = Math.sin(angle)
+  group.position.set(
+    EARTH_ORBIT_CENTER.x + radiusX * cosine,
+    EARTH_ORBIT_CENTER.y + radiusY * sine * Math.cos(inclination),
+    EARTH_ORBIT_CENTER.z + radiusY * sine * Math.sin(inclination),
+  )
+  tangent.set(-radiusX * sine, radiusY * cosine * Math.cos(inclination), radiusY * cosine * Math.sin(inclination)).normalize()
+  group.rotation.set(
+    Math.atan2(-tangent.z, Math.hypot(tangent.x, tangent.y)),
+    -Math.atan2(tangent.z, tangent.x),
+    Math.atan2(tangent.y, tangent.x) + Math.PI * 0.5 + roll,
+  )
+}
+
+function ISSStation({ time, compact, reducedMotion }: { time: MutableRefObject<number>; compact: boolean; reducedMotion: boolean }) {
+  const { scene: issScene } = useGLTF(STATION_URL)
+  const { scene: observerScene } = useGLTF(EARTH_OBSERVER_URL)
+  const { scene: landsatScene } = useGLTF(LANDSAT_URL)
+  const model = useMemo(() => normalizeSpacecraft(issScene), [issScene])
+  const observerModel = useMemo(() => normalizeSpacecraft(observerScene), [observerScene])
+  const landsatModel = useMemo(() => normalizeSpacecraft(landsatScene), [landsatScene])
+  const companionModel = useMemo(() => observerModel.clone(true), [observerModel])
+  const satelliteModels = useMemo(() => EXTRA_SATELLITE_ORBITS.map((_, index) => (index % 2 === 0 ? observerModel : landsatModel).clone(true)), [landsatModel, observerModel])
+  const station = useRef<Group>(null)
+  const companion = useRef<Group>(null)
+  const satelliteRefs = useRef<Array<Group | null>>([])
+  const stationAngle = useRef(0)
+  const companionAngle = useRef(0.4)
+  const satelliteAngles = useRef(EXTRA_SATELLITE_ORBITS.map((orbit) => orbit.phase))
+  const stationTangent = useMemo(() => new Vector3(), [])
+  const companionTangent = useMemo(() => new Vector3(), [])
+  const satelliteTangents = useMemo(() => EXTRA_SATELLITE_ORBITS.map(() => new Vector3()), [])
+  const visibleSatelliteCount = compact ? 3 : EXTRA_SATELLITE_ORBITS.length
+  useFrame((_, delta) => {
+    if (!station.current) return
+    const dt = Math.min(delta, 0.05)
+    const orbitalTime = reducedMotion ? 0 : time.current
+    if (!reducedMotion) {
+      stationAngle.current += dt * 0.035
+      companionAngle.current += dt * 0.05
+      for (let index = 0; index < visibleSatelliteCount; index++) {
+        satelliteAngles.current[index] += dt * EXTRA_SATELLITE_ORBITS[index].speed
       }
-      debrisMesh.current.instanceMatrix.needsUpdate = true
     }
-    if (sparksMesh.current) {
-      sparksMesh.current.visible = visible
-      for (let index = 0; index < count; index++) {
-        const item = sparks[index]
-        const distance = 0.25 + flight * (2.4 + (index % 11) * 0.38)
-        dummy.position.set(2.5 + item.x * distance, -0.85 + item.y * distance, -1.8 + item.z * distance)
-        dummy.scale.setScalar(item.size * (0.10 + flight * 0.16))
-        dummy.rotation.set(0, 0, 0)
-        dummy.updateMatrix()
-        sparksMesh.current.setMatrixAt(index, dummy.matrix)
+    setOrbiterPose(station.current, stationTangent, 1.3 + stationAngle.current, EARTH_ORBIT_RADIUS_X, EARTH_ORBIT_RADIUS_Y, EARTH_ORBIT_INCLINATION, Math.sin(orbitalTime * 0.6) * 0.03)
+    station.current.scale.setScalar(compact ? 0.25 : 0.3)
+    if (companion.current) {
+      const companionInclination = -0.72
+      const radiusX = EARTH_ORBIT_RADIUS_X * 1.06
+      const radiusY = EARTH_ORBIT_RADIUS_Y * 1.04
+      setOrbiterPose(companion.current, companionTangent, 0.5 + companionAngle.current, radiusX, radiusY, companionInclination, Math.sin(orbitalTime * 0.6 + 1.3) * 0.025)
+      companion.current.scale.setScalar(compact ? 0.18 : 0.22)
+    }
+    for (let index = 0; index < visibleSatelliteCount; index++) {
+      const orbit = EXTRA_SATELLITE_ORBITS[index]
+      const satellite = satelliteRefs.current[index]
+      if (!satellite) continue
+      setOrbiterPose(satellite, satelliteTangents[index], satelliteAngles.current[index], orbit.radiusX, orbit.radiusY, orbit.inclination, Math.sin(orbitalTime * 0.6 + orbit.phase) * 0.02)
+      satellite.scale.setScalar(orbit.scale * (compact ? 0.82 : 1))
+    }
+  })
+  return (
+    <>
+    <group ref={station}>
+      <primitive object={model} dispose={null} />
+      <pointLight color="#8ad9ff" intensity={0.48} distance={7} />
+    </group>
+    <group ref={companion}>
+      <primitive object={companionModel} dispose={null} />
+    </group>
+    {satelliteModels.map((satelliteModel, index) => (
+      index < visibleSatelliteCount ? (
+        <group key={`leo-satellite-${index}`} ref={(group) => { satelliteRefs.current[index] = group }}>
+          <primitive object={satelliteModel} dispose={null} />
+        </group>
+      ) : null
+    ))}
+    </>
+  )
+}
+
+function SimulationClock({ time, reducedMotion }: { time: MutableRefObject<number>; reducedMotion: boolean }) {
+  useFrame((_, delta) => {
+    if (!reducedMotion) time.current += Math.min(delta, 0.05)
+  }, -2)
+  return null
+}
+
+function CameraTimeline({ progress, motion, time, reducedMotion }: { progress: MutableRefObject<number>; motion: MutableRefObject<number>; time: MutableRefObject<number>; reducedMotion: boolean }) {
+  const poses = useMemo(() => ({
+    eyes: [new Vector3(0.2, 0.85, 12.6), new Vector3(-1.2, 1.1, 9.2), new Vector3(0.7, 1.4, 8.3), new Vector3(0.2, 2.2, 13.4), new Vector3(-0.25, 3.2, 11.5)],
+    looks: [new Vector3(0, 0, -8.8), new Vector3(-0.3, -1.1, -12), new Vector3(0, -2.2, -18), new Vector3(0, -3.8, -21), new Vector3(-0.25, -6.4, -25)],
+    fov: [45, 52, 50, 46, 44],
+  }), [])
+  const desiredEye = useMemo(() => new Vector3(), [])
+  const desiredLook = useMemo(() => new Vector3(), [])
+  const smoothLook = useMemo(() => new Vector3(), [])
+  const roll = useRef(0)
+  const lastFov = useRef(45)
+  useFrame(({ camera }, delta) => {
+    const dt = Math.min(delta, 0.05)
+    const target = MathUtils.clamp(progress.current, 0, 1)
+    motion.current = reducedMotion ? target : MathUtils.damp(motion.current, target, 3.8, dt)
+    const p = motion.current
+    let segment = 0
+    while (segment < actRanges.length - 2 && p > actRanges[segment + 1]) segment++
+    const local = MathUtils.clamp((p - actRanges[segment]) / (actRanges[segment + 1] - actRanges[segment]), 0, 1)
+    desiredEye.lerpVectors(poses.eyes[segment], poses.eyes[segment + 1], local)
+    desiredLook.lerpVectors(poses.looks[segment], poses.looks[segment + 1], local)
+    if (!reducedMotion) {
+      const t = time.current
+      desiredEye.x += Math.sin(t * 0.17) * 0.12
+      desiredEye.y += Math.cos(t * 0.13) * 0.07
+      desiredLook.y += Math.sin(t * 0.12) * 0.045
+    }
+    const targetFov = MathUtils.lerp(poses.fov[segment], poses.fov[segment + 1], local)
+    const targetRoll = reducedMotion ? 0 : Math.sin(p * 12 + time.current * 0.16) * 0.012 * MathUtils.smoothstep(p, actRanges[1], actRanges[2]) * (1 - MathUtils.smoothstep(p, actRanges[2], actRanges[3]))
+    if (reducedMotion) {
+      camera.position.copy(desiredEye)
+      smoothLook.copy(desiredLook)
+      roll.current = 0
+    } else {
+      camera.position.x = MathUtils.damp(camera.position.x, desiredEye.x, 3.8, dt)
+      camera.position.y = MathUtils.damp(camera.position.y, desiredEye.y, 3.8, dt)
+      camera.position.z = MathUtils.damp(camera.position.z, desiredEye.z, 3.8, dt)
+      smoothLook.x = MathUtils.damp(smoothLook.x, desiredLook.x, 3.8, dt)
+      smoothLook.y = MathUtils.damp(smoothLook.y, desiredLook.y, 3.8, dt)
+      smoothLook.z = MathUtils.damp(smoothLook.z, desiredLook.z, 3.8, dt)
+      roll.current = MathUtils.damp(roll.current, targetRoll, 3.8, dt)
+    }
+    camera.lookAt(smoothLook)
+    camera.rotateZ(roll.current)
+    camera.updateMatrixWorld()
+    if (camera instanceof PerspectiveCamera) {
+      const fov = reducedMotion ? targetFov : MathUtils.damp(camera.fov, targetFov, 3.8, dt)
+      if (Math.abs(fov - lastFov.current) > 0.001) {
+        camera.fov = fov
+        camera.updateProjectionMatrix()
+        lastFov.current = fov
       }
-      sparksMesh.current.instanceMatrix.needsUpdate = true
     }
-  })
-  return <>
-    <instancedMesh ref={debrisMesh} args={[undefined, undefined, count]} frustumCulled={false} visible={false}><dodecahedronGeometry args={[1, 0]} /><meshStandardMaterial color="#8b756e" metalness={0.42} roughness={0.88} /></instancedMesh>
-    <instancedMesh ref={sparksMesh} args={[undefined, undefined, count]} frustumCulled={false} visible={false}><icosahedronGeometry args={[1, 0]} /><meshBasicMaterial color="#ff6b32" toneMapped={false} blending={AdditiveBlending} transparent opacity={0.9} depthWrite={false} /></instancedMesh>
-  </>
-}
-
-function makePlanetGeometry() {
-  const geometry = new IcosahedronGeometry(2.72, 5)
-  const positions = geometry.attributes.position
-  for (let index = 0; index < positions.count; index++) {
-    const x = positions.getX(index)
-    const y = positions.getY(index)
-    const z = positions.getZ(index)
-    const noise = Math.sin(x * 9.1 + y * 3.8) * Math.cos(z * 8.4 - y * 4.7)
-    const crater = Math.max(0, Math.sin(x * 3.2 + z * 4.3) * Math.cos(y * 4.1))
-    const scale = 1 + noise * 0.018 - crater * 0.014
-    positions.setXYZ(index, x * scale, y * scale, z * scale)
-  }
-  geometry.computeVertexNormals()
-  return geometry
-}
-
-function makeCrackGeometry() {
-  const random = seeded(1154)
-  return Array.from({ length: 11 }, (_, index) => {
-    const start = random() * Math.PI * 2
-    const tilt = (random() - 0.5) * 2.0
-    const points = Array.from({ length: 6 }, (_, part) => {
-      const turn = (part / 5 - 0.5) * (0.35 + random() * 0.7)
-      const angle = start + turn + Math.sin(part * 2 + index) * 0.05
-      const latitude = tilt + (part / 5 - 0.5) * (0.3 + random() * 0.6)
-      const radius = 2.78
-      return new Vector3(Math.cos(latitude) * Math.cos(angle) * radius, Math.sin(latitude) * radius, Math.cos(latitude) * Math.sin(angle) * radius)
-    })
-    return new TubeGeometry(new CatmullRomCurve3(points), 34, 0.014 + random() * 0.012, 4, false)
-  })
-}
-function Planet({ reducedMotion }: { reducedMotion: boolean }) {
-  const geometry = useMemo(makePlanetGeometry, [])
-  const cracks = useMemo(makeCrackGeometry, [])
-  const glow = useRef<{ intensity: number }>(null)
-  const magma = useRef<{ intensity: number }>(null)
-  useFrame(({ clock }) => {
-    const pulse = reducedMotion ? 1 : 0.88 + Math.sin(clock.elapsedTime * 1.6) * 0.12
-    if (glow.current) glow.current.intensity = 3.2 * pulse
-    if (magma.current) magma.current.intensity = 2.1 * pulse
-  })
-  return <group position={[2.6, -0.9, -1.8]}>
-    <mesh geometry={geometry} castShadow receiveShadow><meshStandardMaterial color="#24282f" metalness={0.36} roughness={0.95} /></mesh>
-    <mesh scale={0.95}><sphereGeometry args={[2.72, 30, 24]} /><meshStandardMaterial color="#200c0a" emissive="#ff3009" emissiveIntensity={0.22} roughness={1} /></mesh>
-    {cracks.map((crack, index) => <mesh key={index} geometry={crack}><meshBasicMaterial color={index % 3 === 0 ? '#ffb15d' : '#ff3d17'} toneMapped={false} transparent opacity={0.68} blending={AdditiveBlending} /></mesh>)}
-    <mesh rotation={[0.18, 0.4, -0.12]}><torusGeometry args={[3.05, 0.025, 5, 100]} /><meshBasicMaterial color="#ff5b2a" toneMapped={false} transparent opacity={0.32} /></mesh>
-    <pointLight ref={glow} color="#ff4500" intensity={3.2} distance={9} />
-    <pointLight ref={magma} position={[-0.6, 0.4, 2.3]} color="#ff8b38" intensity={2.1} distance={5} />
-  </group>
-}
-
-function Core({ progress, reducedMotion }: { progress: MutableRefObject<number>; reducedMotion: boolean }) {
-  const root = useRef<Group>(null)
-  const ringA = useRef<Group>(null)
-  const ringB = useRef<Group>(null)
-  const modules = useRef<Array<Group | null>>([])
-  const moduleOrigins = useMemo(() => [
-    { from: [-4.8, 2.8, -1.5], to: [-1.2, 0.9, 0.18], rotation: [0.3, 0.4, -0.2] },
-    { from: [4.6, -2.6, 1.1], to: [1.1, -0.78, 0.12], rotation: [-0.3, -0.5, 0.2] },
-    { from: [0.2, 4.6, -2.2], to: [0.1, 1.5, -0.14], rotation: [0.1, 0.2, 0.1] },
-  ], [])
-  useFrame(({ clock }) => {
-    const t = reducedMotion ? 0 : clock.elapsedTime
-    const rebuild = MathUtils.smoothstep(progress.current, 0.44, 0.73)
-    if (root.current) {
-      root.current.rotation.y = t * 0.085
-      root.current.position.y = reducedMotion ? 0 : Math.sin(t * 0.42) * 0.065
-    }
-    if (ringA.current) ringA.current.rotation.z = t * 0.17
-    if (ringB.current) ringB.current.rotation.x = -t * 0.12
-    for (let index = 0; index < modules.current.length; index++) {
-      const module = modules.current[index]
-      if (!module) continue
-      const data = moduleOrigins[index]
-      const amount = MathUtils.smoothstep(rebuild, index * 0.12, 0.72 + index * 0.07)
-      module.position.set(
-        MathUtils.lerp(data.from[0], data.to[0], amount),
-        MathUtils.lerp(data.from[1], data.to[1], amount),
-        MathUtils.lerp(data.from[2], data.to[2], amount),
-      )
-      module.rotation.set(data.rotation[0] * (1 - amount), data.rotation[1] * (1 - amount), data.rotation[2] * (1 - amount))
-    }
-  })
-  return <group ref={root} position={[-0.45, 0.3, -0.7]}>
-    <group ref={ringA}><mesh><torusGeometry args={[1.86, 0.075, 12, 96]} /><meshStandardMaterial color="#697580" metalness={0.91} roughness={0.24} /></mesh></group>
-    <group ref={ringB} rotation={[0.9, 0.12, 0.4]}><mesh><torusGeometry args={[2.25, 0.042, 10, 96]} /><meshStandardMaterial color="#3a4a56" metalness={0.88} roughness={0.29} /></mesh></group>
-    <mesh><octahedronGeometry args={[1.16, 2]} /><meshPhysicalMaterial color="#33404a" metalness={0.85} roughness={0.25} clearcoat={0.6} /></mesh>
-    <mesh scale={0.61}><icosahedronGeometry args={[1, 2]} /><meshStandardMaterial color="#0b1b21" emissive="#00d8ff" emissiveIntensity={2.4} metalness={0.58} roughness={0.2} /></mesh>
-    <mesh scale={0.38}><sphereGeometry args={[1, 24, 24]} /><meshBasicMaterial color="#94f8ff" toneMapped={false} /></mesh>
-    <pointLight color="#00d8ff" intensity={4.2} distance={8} />
-    {moduleOrigins.map((data, index) => <group key={index} ref={(element) => { modules.current[index] = element }} position={data.from as [number, number, number]}>
-      <mesh castShadow><boxGeometry args={[0.86, 1.14, 0.55]} /><meshStandardMaterial color="#29323a" metalness={0.91} roughness={0.22} /></mesh>
-      <mesh position={[0, 0, 0.284]}><boxGeometry args={[0.48, 0.06, 0.018]} /><meshBasicMaterial color="#20edff" toneMapped={false} /></mesh>
-      <mesh position={[0, -0.42, 0.284]}><boxGeometry args={[0.62, 0.025, 0.018]} /><meshBasicMaterial color="#ff793c" toneMapped={false} /></mesh>
-    </group>)}
-    <mesh position={[0, -0.01, -0.08]} rotation={[0, 0, Math.PI / 2]}><cylinderGeometry args={[0.055, 0.055, 5.8, 12]} /><meshStandardMaterial color="#74828a" metalness={0.95} roughness={0.18} /></mesh>
-  </group>
-}
-
-function HologramPanels({ progress, reducedMotion }: { progress: MutableRefObject<number>; reducedMotion: boolean }) {
-  const panels = useRef<Array<Group | null>>([])
-  const positions = useMemo(() => [[-3.05, 1.25, -0.5], [0.05, 2.05, -0.65], [3.0, 1.15, -0.15]] as const, [])
-  useFrame(({ clock }) => {
-    const visible = progress.current >= 0.44 && progress.current <= 0.76
-    const time = reducedMotion ? 0 : clock.elapsedTime
-    for (let index = 0; index < panels.current.length; index++) {
-      const panel = panels.current[index]
-      if (!panel) continue
-      panel.visible = visible
-      panel.rotation.y = (index - 1) * -0.12 + Math.sin(time * 0.38 + index) * (reducedMotion ? 0 : 0.025)
-      panel.position.y = positions[index][1] + Math.sin(time * 0.65 + index * 1.4) * (reducedMotion ? 0 : 0.045)
-    }
-  })
-  return <>
-    {positions.map((position, index) => <group key={index} ref={(element) => { panels.current[index] = element }} position={position}>
-      <mesh><boxGeometry args={[1.7, 2.08, 0.055]} /><meshPhysicalMaterial color={index === 1 ? '#12323c' : '#10232b'} metalness={0.62} roughness={0.26} transparent opacity={0.42} clearcoat={0.8} /></mesh>
-      <mesh position={[0, 0, 0.035]}><planeGeometry args={[1.62, 2.0]} /><meshBasicMaterial color={index === 2 ? '#ff8a58' : '#52ecf7'} wireframe transparent opacity={0.14} /></mesh>
-      <mesh position={[0, 0.79, 0.05]}><boxGeometry args={[1.28, 0.035, 0.025]} /><meshBasicMaterial color={index === 2 ? '#ff8a58' : '#52ecf7'} toneMapped={false} /></mesh>
-      <mesh position={[-0.55, -0.82, 0.05]}><boxGeometry args={[0.23, 0.035, 0.025]} /><meshBasicMaterial color="#f3f8f7" toneMapped={false} /></mesh>
-      <mesh position={[-0.31, -0.82, 0.05]}><boxGeometry args={[0.21, 0.035, 0.025]} /><meshBasicMaterial color="#74858c" toneMapped={false} /></mesh>
-    </group>)}
-  </>
-}
-
-function ImpactSequence({ progress }: { progress: MutableRefObject<number> }) {
-  const asteroid = useRef<Group>(null)
-  const shockwave = useRef<Group>(null)
-  const shockMaterial = useRef<{ opacity: number }>(null)
-  const impactLight = useRef<{ intensity: number }>(null)
-  useFrame(() => {
-    const p = progress.current
-    const approach = MathUtils.smoothstep(p, 0.16, 0.30)
-    const depart = MathUtils.smoothstep(p, 0.30, 0.46)
-    if (asteroid.current) {
-      asteroid.current.visible = p > 0.16 && p < 0.465
-      asteroid.current.position.set(MathUtils.lerp(-11, 2.6, approach) - depart * 5, MathUtils.lerp(5.5, -0.8, approach) + depart * 2, MathUtils.lerp(3.3, -1.7, approach) - depart * 4)
-      asteroid.current.rotation.set(p * 8, p * 11, p * 5)
-    }
-    const expansion = MathUtils.smoothstep(p, 0.294, 0.45)
-    if (shockwave.current) {
-      shockwave.current.visible = p > 0.285 && p < 0.5
-      shockwave.current.scale.setScalar(0.18 + expansion * 3.7)
-    }
-    if (shockMaterial.current) shockMaterial.current.opacity = (1 - expansion) * 0.88
-    if (impactLight.current) impactLight.current.intensity = MathUtils.smoothstep(p, 0.284, 0.30) * (1 - MathUtils.smoothstep(p, 0.315, 0.39)) * 45
-  })
-  return <>
-    <group ref={asteroid} visible={false}>
-      <mesh castShadow><dodecahedronGeometry args={[0.75, 2]} /><meshStandardMaterial color="#44312b" emissive="#ff4a16" emissiveIntensity={1.25} metalness={0.22} roughness={0.87} /></mesh>
-      <mesh position={[-2.15, 0, 0]} rotation={[0, 0, -Math.PI / 2]} scale={[0.33, 5.1, 0.33]}><coneGeometry args={[1, 1, 12, 1, true]} /><meshBasicMaterial color="#ff4b1b" transparent opacity={0.34} side={2} depthWrite={false} blending={AdditiveBlending} /></mesh>
-      <pointLight color="#ff5d22" intensity={24} distance={8} />
-    </group>
-    <group ref={shockwave} visible={false} position={[2.6, -0.9, -1.8]} rotation={[0.3, 0.15, 0.1]}>
-      <mesh><torusGeometry args={[1.45, 0.055, 8, 100]} /><meshBasicMaterial ref={shockMaterial} color="#ff6a32" toneMapped={false} transparent opacity={0} blending={AdditiveBlending} depthWrite={false} /></mesh>
-      <mesh rotation={[0.3, 0.2, 0]}><torusGeometry args={[1.75, 0.016, 6, 90]} /><meshBasicMaterial color="#ffc07c" toneMapped={false} transparent opacity={0.7} blending={AdditiveBlending} depthWrite={false} /></mesh>
-    </group>
-    <pointLight ref={impactLight} position={[2.6, -0.9, -1.8]} color="#ff4500" intensity={0} distance={20} />
-  </>
+  }, -1)
+  return null
 }
 
 function ShaderWarmup({ onReady }: { onReady: () => void }) {
@@ -355,36 +502,26 @@ function ShaderWarmup({ onReady }: { onReady: () => void }) {
   useEffect(() => {
     let active = true
     const frame = requestAnimationFrame(() => {
-      gl.compileAsync(scene, camera).catch(() => undefined).then(() => {
-        requestAnimationFrame(() => { if (active) ready.current() })
-      })
+      gl.compileAsync(scene, camera).catch(() => undefined).then(() => requestAnimationFrame(() => { if (active) ready.current() }))
     })
-    return () => {
-      active = false
-      cancelAnimationFrame(frame)
-    }
+    return () => { active = false; cancelAnimationFrame(frame) }
   }, [camera, gl, scene])
   return null
 }
 
-export function OrbitalScene({ progress, compact, reducedMotion, onReady }: Props) {
+export function OrbitalScene({ progress, compact, reducedMotion, onReady }: SceneProps) {
   const motion = useRef(0)
+  const time = useRef(0)
   return <>
-    <color attach="background" args={['#030408']} />
-    <Stars radius={120} depth={60} count={compact ? 1900 : 3500} factor={4} fade speed={reducedMotion ? 0 : 0.08} />
-    <ambientLight intensity={0.18} color="#7893b4" />
-    <directionalLight position={[-8, 9, 7]} color="#fff4e6" intensity={3.1} />
-    <pointLight position={[-5, 2, -3]} color="#00d8ff" intensity={2.8} distance={19} />
-    <Environment preset="city" resolution={compact ? 64 : 128} />
-    <CameraPath progress={progress} motion={motion} reducedMotion={reducedMotion} />
-    <AsteroidField compact={compact} reducedMotion={reducedMotion} />
-    <Planet reducedMotion={reducedMotion} />
-    <Core progress={motion} reducedMotion={reducedMotion} />
-    <HologramPanels progress={motion} reducedMotion={reducedMotion} />
-    <ImpactSequence progress={motion} />
-    <FractureField progress={motion} compact={compact} />
-    <mesh position={[0, 0, -11]} rotation={[-Math.PI / 2, 0, 0]}><ringGeometry args={[6.7, 6.74, 120]} /><meshBasicMaterial color="#328da2" transparent opacity={0.24} side={2} /></mesh>
-    <mesh position={[0, 0, -12]} rotation={[-Math.PI / 2, 0, 0]}><torusGeometry args={[7.2, 0.018, 3, 140]} /><meshBasicMaterial color="#ff672f" toneMapped={false} transparent opacity={0.44} /></mesh>
+    <Suspense fallback={null}><SpaceEnvironment /></Suspense>
+    <SimulationClock time={time} reducedMotion={reducedMotion} />
+    <Stars radius={120} depth={60} count={compact ? 1800 : 3500} factor={4} saturation={0.05} fade speed={reducedMotion ? 0 : 0.1} />
+    <ambientLight intensity={0.07} color="#172333" />
+    <directionalLight position={[18, 8, 12]} color="#fff5e6" intensity={4.5} />
+    <CameraTimeline progress={progress} motion={motion} time={time} reducedMotion={reducedMotion} />
+    <Suspense fallback={null}><Planet progress={motion} time={time} reducedMotion={reducedMotion} /></Suspense>
+    <Suspense fallback={null}><ISSStation time={time} compact={compact} reducedMotion={reducedMotion} /></Suspense>
+
     <ShaderWarmup onReady={onReady} />
   </>
 }
@@ -396,10 +533,10 @@ export function CinematicPostprocess() {
     composer.renderTarget1.samples = 0
     composer.renderTarget2.samples = 0
     const render = new RenderPass(scene, camera)
-    const bloom = new UnrealBloomPass(new Vector2(512, 512), 1.3, 0.35, 1.0)
+    const bloom = new UnrealBloomPass(new Vector2(512, 512), 1.3, 0.35, 1.1)
     const vignette = new ShaderPass(VignetteShader)
     vignette.uniforms.offset.value = 0.25
-    vignette.uniforms.darkness.value = 0.7
+    vignette.uniforms.darkness.value = 0.72
     const output = new OutputPass()
     composer.addPass(render)
     composer.addPass(bloom)
@@ -417,7 +554,6 @@ export function CinematicPostprocess() {
     pipeline.output.dispose()
     pipeline.composer.dispose()
   }, [pipeline])
-  useFrame((_, delta) => pipeline.composer.render(delta), 1)
+  useFrame(() => pipeline.composer.render(), 1)
   return null
 }
-

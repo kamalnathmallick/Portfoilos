@@ -1,19 +1,18 @@
 export const resume = `${import.meta.env.BASE_URL}KamalNathMallick_Resume.pdf`
 
 export const contact = {
-  email: 'kamalnathmallick@gmail.com',
   github: 'https://github.com/kamalnathmallick',
   linkedin: 'https://www.linkedin.com/in/kamalnathmallick/',
-  phone: '+91 9164269798',
   location: 'Bangalore, IN',
 } as const
 
+export const actRanges = [0, 0.28, 0.64, 0.86, 1] as const
+
 export const acts = [
-  { number: '01', title: 'Deep Orbit', start: 0, cue: 0.08 },
-  { number: '02', title: 'Impact Event', start: 0.18, cue: 0.30 },
-  { number: '03', title: 'Core Reconstruction', start: 0.45, cue: 0.60 },
-  { number: '04', title: 'Defense Grid', start: 0.75, cue: 0.83 },
-  { number: '05', title: 'New Horizon', start: 0.9, cue: 0.96 },
+  { number: '01', title: 'Portfolio', start: actRanges[0] },
+  { number: '02', title: 'Selected Projects', start: actRanges[1] },
+  { number: '03', title: 'Stack & Milestones', start: actRanges[2] },
+  { number: '04', title: 'Contact', start: actRanges[3] },
 ] as const
 
 export function getAct(progress: number) {
@@ -30,16 +29,18 @@ export const projects = [
     stack: ['Next.js', 'FastAPI', 'PostgreSQL', 'TypeScript', 'Python'],
     links: [{ label: 'AYUSHMAN BHAVA', url: 'https://github.com/kamalnathmallick/aithon_ayushmanbhava' }],
     color: '#61f4ff',
+    visual: 'earth-albedo-2k.jpg',
   },
   {
     id: '02',
     name: 'Multimodal RAG System',
     short: 'MULTIMODAL RAG',
-    year: '2025-2026',
+    year: '2025–2026',
     description: 'PDF and image intelligence system using Gemini and retrieval-augmented generation to cut research time by 80%.',
     stack: ['Python', 'Gemini API', 'RAG', 'OCR'],
     links: [{ label: 'SOURCE REPOSITORY', url: 'https://github.com/kamalnathmallick/Multimodal-RAG-System---AI-Powered-PDF-Image-Chat' }],
     color: '#90baff',
+    visual: 'milky-way-2k.jpg',
   },
   {
     id: '03',
@@ -50,6 +51,7 @@ export const projects = [
     stack: ['Java', 'JavaScript', 'MySQL'],
     links: [{ label: 'SOURCE REPOSITORY', url: 'https://github.com/kamalnathmallick/Digital-Library-Management-System' }],
     color: '#ff8a58',
+    visual: 'earth-relief-etopo-2k.webp',
   },
 ] as const
 
